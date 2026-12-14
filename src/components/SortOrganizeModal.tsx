@@ -1,5 +1,24 @@
 import React, { useState } from 'react';
-import { ArrowDownUp, Check, Layers, AlertTriangle, TrendingUp, Sparkles, X } from 'lucide-react';
+import { ArrowDownUp, Check, X } from 'lucide-react';
+
+export const ENTERPRISE_STACK_ORDER = [
+  'Datacenter & Hardware',
+  'Network',
+  'Wireless',
+  'Storage & Backup',
+  'Virtualization',
+  'Windows Server',
+  'Linux Server',
+  'Container Platform',
+  'Public Cloud & Hybrid Cloud',
+  'Database',
+  'Syslog & Monitoring',
+  'Security',
+  'Microsoft 365',
+  'UC & Contact Center',
+  'Automation & DevOps',
+  'AI Infrastructure'
+];
 
 export type SortStrategy =
   | 'enterprise_stack'
@@ -94,7 +113,7 @@ export const SortOrganizeModal: React.FC<SortOrganizeModalProps> = ({
                 Sắp Xếp & Tổ Chức Danh Mục Kỹ Năng Hạ Tầng
               </h3>
               <p className="text-[11px] text-slate-500">
-                Chọn phương thức sắp xếp ma trận kỹ năng trên web và file Excel
+                Chọn phương thức sắp xếp hiển thị bảng kỹ năng trên web
               </p>
             </div>
           </div>

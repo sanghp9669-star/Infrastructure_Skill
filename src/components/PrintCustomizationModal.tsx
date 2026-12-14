@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { PrintReportConfig, SkillItem, TeamMember } from '../types/skills';
+import { PrintReportConfig, SharePointCompetencyDef, SkillItem, TeamMember } from '../types/skills';
 import { PrintReportView, createDefaultPrintConfig } from './PrintReportView';
+import { getEvaluatedScore } from '../utils/competencyUtils';
 import { 
   Printer, 
   X, 
@@ -26,6 +27,7 @@ interface PrintCustomizationModalProps {
   skills: SkillItem[];
   members: TeamMember[];
   domains: string[];
+  competencyDefs?: SharePointCompetencyDef[];
   currentConfig: PrintReportConfig;
   onSaveConfig: (config: PrintReportConfig) => void;
   onPrint: (config: PrintReportConfig) => void;
@@ -37,6 +39,7 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
   skills,
   members,
   domains,
+  competencyDefs,
   currentConfig,
   onSaveConfig,
   onPrint
@@ -340,11 +343,11 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
       list = list.filter(s => !s.sme && !s.backup);
     } else if (config.filterMode === 'ready_only') {
       list = list.filter(s =>
-        members.some(m => (s.ratings[m.name] === 'L2'))
+        members.some(m => (getEvaluatedScore(s.ratings?.[m.name]) ?? -1) >= 2)
       );
     } else if (config.filterMode === 'deficit_only') {
       list = list.filter(s =>
-        !members.some(m => (s.ratings[m.name] === 'L2'))
+        !members.some(m => (getEvaluatedScore(s.ratings?.[m.name]) ?? -1) >= 2)
       );
     }
     return list.length;
@@ -467,7 +470,7 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
                       🌟 Toàn Đội Ngũ
                     </span>
                     <span className="text-[10px] text-slate-400 block mt-0.5 truncate">
-                      Tất cả 14 Domain
+                      Tất cả {domains.length} Domain
                     </span>
                   </button>
 
@@ -903,6 +906,7 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
                   <PrintReportView
                     skills={skills}
                     members={members}
+                    competencyDefs={competencyDefs}
                     config={config}
                     isInlinePreview={true}
                   />
@@ -936,7 +940,7 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
               type="button"
               onClick={handleResetToDefault}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
-              title="Khôi phục cấu hình in chuẩn toàn bộ 14 domain"
+              title={`Khôi phục cấu hình in toàn bộ ${domains.length} domain`}
             >
               <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
               <span>Mặc Định</span>

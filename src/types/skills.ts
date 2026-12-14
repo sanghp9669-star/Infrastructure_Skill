@@ -15,11 +15,18 @@ export interface CompetencyDef {
   borderClass: string;
 }
 
+export interface SharePointCompetencyDef {
+  level: string;
+  name: string;
+  description: string;
+  score: number;
+}
+
 export interface TeamMember {
   id: string;
   name: string;
   roleTitle?: string;
-  email: string;
+  email?: string;
   phone?: string;
   avatarColor: string;
   primaryDomains: string[];
@@ -29,7 +36,7 @@ export interface SkillItem {
   id: number;
   domain: string;
   skill: string;
-  ratings: Record<string, CompetencyLevel>; // member name -> level
+  ratings: Record<string, CompetencyLevel | ''>; // member name -> level or '' (unrated in SharePoint)
   owner: string;
   backup: string;
   sme: string;
@@ -147,3 +154,46 @@ export interface SkillRequest {
   matrixSkillId?: number;
 }
 
+export interface SyncHistoryItem {
+  timestamp: string;
+  status: 'updated' | 'unchanged' | 'error';
+  message: string;
+  itemCount?: number;
+}
+
+export interface SyncState {
+  url: string;
+  lastChecksum: string;
+  lastCheckTime: string;
+  lastSyncTime: string;
+  status: string;
+  members?: string[];
+  competencyDefinitions?: SharePointCompetencyDef[];
+  history?: SyncHistoryItem[];
+}
+
+export interface SyncDiffItem {
+  skill: string;
+  domain: string;
+  type: 'added' | 'modified' | 'removed';
+  changes: string[];
+}
+
+export interface ManualSyncResult {
+  success: boolean;
+  changed: boolean;
+  itemCount?: number;
+  memberCount?: number;
+  members?: string[];
+  addedMembers?: string[];
+  removedMembers?: string[];
+  competencyDefinitions?: SharePointCompetencyDef[];
+  diffCount?: number;
+  diff?: SyncDiffItem[];
+  source?: string;
+  message?: string;
+  skills?: SkillItem[];
+  lastChecksum?: string;
+  lastSyncTime?: string;
+  error?: string;
+}

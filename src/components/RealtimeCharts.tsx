@@ -1,13 +1,12 @@
-import React, { useState } from 'react';
-import { CompetencyLevel, PrintReportConfig, SkillItem, TeamMember } from '../types/skills';
-import { COMPETENCY_DEFINITIONS } from '../data/initialData';
-import { 
-  TrendingUp, 
-  Users,
-  Printer,
-  User
-} from 'lucide-react';
-import { SyncState } from './SyncSettingsModal';
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  PrintReportConfig,
+  SharePointCompetencyDef,
+  SkillItem,
+  TeamMember
+} from '../types/skills';
+import { computeMemberStats, getEvaluatedScore } from '../utils/competencyUtils';
+import { TrendingUp, Users, Printer, User } from 'lucide-react';
 import { PerformanceMetricsDashboard } from './PerformanceMetricsDashboard';
 import { AdvancedDataVisualizations } from './AdvancedDataVisualizations';
 import { IndividualMemberAnalytics } from './IndividualMemberAnalytics';
@@ -15,72 +14,68 @@ import { IndividualMemberAnalytics } from './IndividualMemberAnalytics';
 interface RealtimeChartsProps {
   skills: SkillItem[];
   members: TeamMember[];
-  syncState?: SyncState | null;
+  competencyDefs?: SharePointCompetencyDef[];
   onOpenPrintModal?: (customPresetConfig?: Partial<PrintReportConfig>) => void;
 }
 
-export const RealtimeCharts: React.FC<RealtimeChartsProps> = ({ skills, members, syncState, onOpenPrintModal }) => {
+export const RealtimeCharts: React.FC<RealtimeChartsProps> = ({
+  skills,
+  members,
+  competencyDefs,
+  onOpenPrintModal
+}) => {
   const [analyticsViewMode, setAnalyticsViewMode] = useState<'team' | 'member'>('team');
   const [selectedMember, setSelectedMember] = useState<string>('all');
 
-  // Overall Team Average Score
-  let allRatingsScoreSum = 0;
-  let allRatingsCount = 0;
-  skills.forEach(s => {
-    members.forEach(m => {
-      const lvl = s.ratings[m.name] || 'L0';
-      allRatingsScoreSum += COMPETENCY_DEFINITIONS[lvl]?.score || 0;
-      allRatingsCount++;
-    });
-  });
-  const teamAverageScore = allRatingsCount > 0 ? (allRatingsScoreSum / allRatingsCount).toFixed(2) : '0.00';
+  useEffect(() => {
+    if (selectedMember !== 'all' && !members.some(m => m.name === selectedMember)) {
+      setSelectedMember('all');
+    }
+  }, [members, selectedMember]);
 
-  // Distinct domains
-  const domains = Array.from(new Set(skills.map(s => s.domain))).sort();
-
-  // Compute level distribution per member (for profile export & analytics)
-  const memberDistributions = members.map(m => {
-    const dist: Record<CompetencyLevel, number> = {
-      L0: 0,
-      L1: 0,
-      L2: 0,
-      L3: 0,
-      L4: 0,
-      L5: 0
-    };
-
-    let totalScore = 0;
+  // Overall Team Average Score strictly over evaluated cells
+  const teamAverageScore = useMemo(() => {
+    let sum = 0;
+    let count = 0;
     skills.forEach(s => {
-      const lvl = s.ratings[m.name] || 'L0';
-      dist[lvl] = (dist[lvl] || 0) + 1;
-      totalScore += COMPETENCY_DEFINITIONS[lvl]?.score || 0;
+      members.forEach(m => {
+        const sc = getEvaluatedScore(s.ratings?.[m.name]);
+        if (sc !== null) {
+          sum += sc;
+          count++;
+        }
+      });
     });
+    return count > 0 ? (sum / count).toFixed(2) : null;
+  }, [skills, members]);
 
-    const avg = (totalScore / (skills.length || 1)).toFixed(2);
-    const ownedCount = skills.filter(s => s.owner === m.name).length;
-    const backupCount = skills.filter(s => s.backup === m.name).length;
-    const smeCount = skills.filter(s => s.sme === m.name).length;
+  const domains = useMemo(
+    () => Array.from(new Set(skills.map(s => s.domain).filter(Boolean))).sort(),
+    [skills]
+  );
 
-    return {
-      member: m,
-      dist,
-      avgScore: Number(avg),
-      ownedCount,
-      backupCount,
-      smeCount
-    };
-  });
+  const memberDistributions = useMemo(() => {
+    return members.map(m => {
+      const stats = computeMemberStats(skills, m.name);
+      return {
+        member: m,
+        stats,
+        avgScore: stats.avgScore
+      };
+    });
+  }, [members, skills]);
 
-  // Quick-access export as PDF configured for current chart view
   const handleExportPDF = () => {
     if (!onOpenPrintModal) return;
 
     if (selectedMember !== 'all') {
-      const memObj = members.find(m => m.name === selectedMember);
+      const memDist = memberDistributions.find(m => m.member.name === selectedMember);
+      const scoreText =
+        memDist && memDist.avgScore !== null ? `${memDist.avgScore.toFixed(2)}/2.0` : 'Chưa đánh giá';
       onOpenPrintModal({
-        departmentTitle: `BÁO CÁO NĂNG LỰC CÁ NHÂN: KỸ SƯ ${selectedMember.toUpperCase()}`,
-        reportSubtitle: `Chức danh: ${memObj?.roleTitle || 'Kỹ sư Hạ tầng'} · Viendat Services`,
-        notes: `Báo cáo năng lực cá nhân trích xuất từ biểu đồ Live Analytics. Kỹ sư ${selectedMember} có điểm trung bình ${memberDistributions.find(m => m.member.name === selectedMember)?.avgScore || 0}/2.0.`,
+        departmentTitle: `BÁO CÁO NĂNG LỰC CÁ NHÂN: ${selectedMember.toUpperCase()}`,
+        reportSubtitle: 'Dữ liệu thực tế từ file SharePoint',
+        notes: `Điểm trung bình các kỹ năng đã đánh giá của ${selectedMember}: ${scoreText} (${memDist?.stats.evaluatedCount || 0}/${skills.length} kỹ năng).`,
         selectedDomains: domains,
         visibleColumns: {
           showIndex: true,
@@ -92,18 +87,18 @@ export const RealtimeCharts: React.FC<RealtimeChartsProps> = ({ skills, members,
           showSme: true,
           showEvidence: true,
           showAvgScore: true,
-          showL2Rate: true,
+          showL2Rate: true
         },
         filterMode: 'all',
         showKpis: true,
         showCompetencyLegend: true,
-        showSignatures: true,
+        showSignatures: true
       });
     } else {
       onOpenPrintModal({
-        departmentTitle: 'BÁO CÁO MA TRẬN NĂNG LỰC HẠ TẦNG THỜI GIAN THỰC (LIVE ANALYTICS)',
-        reportSubtitle: 'Viendat Information Technology & Systems Integration Services',
-        notes: `Báo cáo phân tích năng lực đội ngũ hạ tầng từ dữ liệu ma trận thực tế. Điểm trung bình toàn đội: ${teamAverageScore}/2.0.`,
+        departmentTitle: 'BÁO CÁO MA TRẬN KỸ NĂNG ĐỘI NGŨ (SHAREPOINT)',
+        reportSubtitle: 'Dữ liệu đồng bộ trực tiếp từ file SharePoint',
+        notes: `Điểm trung bình toàn đội (trên các ô đã đánh giá): ${teamAverageScore !== null ? `${teamAverageScore}/2.0` : 'Chưa có dữ liệu'}.`,
         selectedDomains: domains,
         visibleColumns: {
           showIndex: true,
@@ -115,19 +110,18 @@ export const RealtimeCharts: React.FC<RealtimeChartsProps> = ({ skills, members,
           showSme: true,
           showEvidence: false,
           showAvgScore: true,
-          showL2Rate: true,
+          showL2Rate: true
         },
         filterMode: 'all',
         showKpis: true,
         showCompetencyLegend: true,
-        showSignatures: true,
+        showSignatures: true
       });
     }
   };
 
   return (
     <div className="space-y-6">
-      {/* 2-SECTION MAIN MENU NAVIGATION HEADER FOR ANALYTICS */}
       <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs space-y-3.5 no-print">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2.5">
@@ -136,17 +130,17 @@ export const RealtimeCharts: React.FC<RealtimeChartsProps> = ({ skills, members,
             </div>
             <div>
               <h2 className="text-base font-extrabold text-slate-900 tracking-tight">
-                Trung Tâm Phân Tích & Biểu Đồ Năng Lực Thời Gian Thực (Live Analytics)
+                Trung Tâm Phân Tích & Biểu Đồ Năng Lực (SharePoint Analytics)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Đánh giá năng lực 14 domains hạ tầng, rủi ro SPOF và tiến trình phát triển kỹ sư
+                Thống kê trực tiếp trên {domains.length} domains, {skills.length} kỹ năng và {members.length} thành viên từ file SharePoint
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <span className="text-xs text-slate-500 font-mono bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200 hidden sm:inline-block">
-              {skills.length} Kỹ Năng · {members.length} Kỹ Sư
+              {skills.length} Kỹ Năng · {members.length} Thành Viên
             </span>
 
             {onOpenPrintModal && (
@@ -163,7 +157,6 @@ export const RealtimeCharts: React.FC<RealtimeChartsProps> = ({ skills, members,
           </div>
         </div>
 
-        {/* 2 DISTINCT ANALYTICS VIEW MODES FOR ADMIN */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1.5 bg-slate-100/80 rounded-xl border border-slate-200/80">
           <button
             type="button"
@@ -176,8 +169,10 @@ export const RealtimeCharts: React.FC<RealtimeChartsProps> = ({ skills, members,
           >
             <Users className={`w-4 h-4 ${analyticsViewMode === 'team' ? 'text-indigo-600' : 'text-slate-500'}`} />
             <div className="text-left">
-              <span className="block font-bold text-xs">🌐 1. PHÂN TÍCH TOÀN ĐỘI NGŨ (TEAM ANALYTICS)</span>
-              <span className="block text-[10px] text-slate-500 font-normal">Góc nhìn tổng quan 14 Domains, SPOF & Trendline</span>
+              <span className="block font-bold text-xs">1. PHÂN TÍCH TOÀN ĐỘI NGŨ (TEAM ANALYTICS)</span>
+              <span className="block text-[10px] text-slate-500 font-normal">
+                Tổng quan {domains.length} Domains, phân bổ mức L0–L2 & Ma trận nhiệt
+              </span>
             </div>
           </button>
 
@@ -192,36 +187,36 @@ export const RealtimeCharts: React.FC<RealtimeChartsProps> = ({ skills, members,
           >
             <User className={`w-4 h-4 ${analyticsViewMode === 'member' ? 'text-indigo-600' : 'text-slate-500'}`} />
             <div className="text-left">
-              <span className="block font-bold text-xs">👤 2. ĐÁNH GIÁ CHI TIẾT TỪNG THÀNH VIÊN (MEMBER ANALYTICS)</span>
-              <span className="block text-[10px] text-slate-500 font-normal">Soi Radar cá nhân, chứng chỉ & lộ trình bài Lab L2</span>
+              <span className="block font-bold text-xs">2. ĐÁNH GIÁ CHI TIẾT TỪNG THÀNH VIÊN</span>
+              <span className="block text-[10px] text-slate-500 font-normal">
+                Radar theo Domain, số lượt L0/L1/L2 và ô chưa đánh giá
+              </span>
             </div>
           </button>
         </div>
       </div>
 
-      {/* RENDER VIEW MODE 1: TEAM ANALYTICS */}
       {analyticsViewMode === 'team' && (
         <div className="space-y-6 animate-in fade-in duration-200">
+          <PerformanceMetricsDashboard
+            skills={skills}
+            members={members}
+            competencyDefs={competencyDefs}
+          />
 
-      {/* 1.1. Performance Metrics Dashboard: Level Distribution (L0-L2) across 14 Domains */}
-      <PerformanceMetricsDashboard
-        skills={skills}
-        members={members}
-      />
-
-      {/* 1.1b. Advanced Data Visualizations: Radar Multi-Domain, 2D Heatmap Matrix, SPOF Donut & Certs */}
-      <AdvancedDataVisualizations
-        skills={skills}
-        members={members}
-      />
+          <AdvancedDataVisualizations
+            skills={skills}
+            members={members}
+            competencyDefs={competencyDefs}
+          />
         </div>
       )}
 
-      {/* RENDER VIEW MODE 2: MEMBER ANALYTICS */}
       {analyticsViewMode === 'member' && (
         <IndividualMemberAnalytics
           skills={skills}
           members={members}
+          competencyDefs={competencyDefs}
           initialSelectedMemberName={selectedMember}
           onSelectMember={setSelectedMember}
         />

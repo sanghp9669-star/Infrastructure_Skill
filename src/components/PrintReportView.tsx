@@ -1,10 +1,20 @@
-import React from 'react';
-import { CompetencyLevel, PrintReportConfig, SkillItem, TeamMember } from '../types/skills';
-import { COMPETENCY_DEFINITIONS } from '../data/initialData';
+import React, { useMemo } from 'react';
+import {
+  PrintReportConfig,
+  SharePointCompetencyDef,
+  SkillItem,
+  TeamMember
+} from '../types/skills';
+import {
+  buildCompetencyDefMap,
+  computeSkillStats,
+  getEvaluatedScore,
+  normalizeRating
+} from '../utils/competencyUtils';
 
 export const createDefaultPrintConfig = (members: TeamMember[], domains: string[]): PrintReportConfig => ({
   departmentTitle: 'BÁO CÁO MA TRẬN KỸ NĂNG ĐỘI NGŨ HẠ TẦNG (SKILL MATRIX)',
-  reportSubtitle: 'Viendat Information Technology & Systems Integration Services',
+  reportSubtitle: 'Dữ liệu đồng bộ trực tiếp từ file SharePoint',
   notes: '',
   selectedDomains: [...domains],
   visibleColumns: {
@@ -17,17 +27,18 @@ export const createDefaultPrintConfig = (members: TeamMember[], domains: string[
     showSme: true,
     showEvidence: false,
     showAvgScore: true,
-    showL2Rate: false,
+    showL2Rate: false
   },
   showKpis: true,
   showCompetencyLegend: true,
   showSignatures: true,
-  filterMode: 'all',
+  filterMode: 'all'
 });
 
 interface PrintReportViewProps {
   skills: SkillItem[];
   members: TeamMember[];
+  competencyDefs?: SharePointCompetencyDef[];
   config?: PrintReportConfig;
   isInlinePreview?: boolean;
 }
@@ -35,12 +46,13 @@ interface PrintReportViewProps {
 export const PrintReportView: React.FC<PrintReportViewProps> = ({
   skills,
   members,
+  competencyDefs,
   config,
   isInlinePreview = false
 }) => {
-  // Available domains in current skill set
-  const allDomains = Array.from(new Set(skills.map(s => s.domain))).sort();
+  const allDomains = Array.from(new Set(skills.map(s => s.domain).filter(Boolean))).sort();
   const effectiveConfig = config || createDefaultPrintConfig(members, allDomains);
+  const defMap = useMemo(() => buildCompetencyDefMap(competencyDefs), [competencyDefs]);
 
   const currentDate = new Date().toLocaleDateString('vi-VN', {
     year: 'numeric',
@@ -62,22 +74,22 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
     reportSkills = reportSkills.filter(s => !s.sme && !s.backup);
   } else if (effectiveConfig.filterMode === 'ready_only') {
     reportSkills = reportSkills.filter(s =>
-      members.some(m => (COMPETENCY_DEFINITIONS[s.ratings[m.name] || 'L0']?.score || 0) >= 2)
+      members.some(m => (getEvaluatedScore(s.ratings?.[m.name]) ?? -1) >= 2)
     );
   } else if (effectiveConfig.filterMode === 'deficit_only') {
-    reportSkills = reportSkills.filter(s =>
-      !members.some(m => (COMPETENCY_DEFINITIONS[s.ratings[m.name] || 'L0']?.score || 0) >= 2)
+    reportSkills = reportSkills.filter(
+      s => !members.some(m => (getEvaluatedScore(s.ratings?.[m.name]) ?? -1) >= 2)
     );
   }
 
-  // Determine active members for columns and calculations
+  // Active members
   const activeMemberNames = new Set(effectiveConfig.visibleColumns.members || members.map(m => m.name));
   const activeMembers = members.filter(m => activeMemberNames.has(m.name));
 
-  // Dynamic KPI computations for the filtered report scope
+  // Dynamic KPI computations
   const totalSkills = reportSkills.length;
   const readySkills = reportSkills.filter(s =>
-    activeMembers.some(m => (COMPETENCY_DEFINITIONS[s.ratings[m.name] || 'L0']?.score || 0) >= 2)
+    activeMembers.some(m => (getEvaluatedScore(s.ratings?.[m.name]) ?? -1) >= 2)
   ).length;
 
   const spofSkills = reportSkills.filter(s => (s.sme || s.owner) && !s.backup);
@@ -87,7 +99,6 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
   const selectedDomainCount = effectiveConfig.selectedDomains?.length || allDomains.length;
   const isCustomDomainSet = selectedDomainCount < allDomains.length;
 
-  // Filter mode description
   const getFilterBadge = () => {
     switch (effectiveConfig.filterMode) {
       case 'spof_only':
@@ -95,15 +106,20 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
       case 'no_coverage_only':
         return 'Chuyên Đề: Kỹ Năng Trống Phụ Trách';
       case 'ready_only':
-        return 'Chuyên Đề: Đã Sẵn Sàng Triển Khai Thực Chiến (L2)';
+        return 'Chuyên Đề: Có Nhân Sự Đạt Mức L2';
       case 'deficit_only':
-        return 'Chuyên Đề: Cần Bổ Sung Đào Tạo & Bài Lab';
+        return 'Chuyên Đề: Chưa Có Nhân Sự Đạt L2';
       default:
         return null;
     }
   };
 
   const filterBadge = getFilterBadge();
+
+  const legendItems =
+    competencyDefs && competencyDefs.length > 0
+      ? competencyDefs
+      : [defMap.L0, defMap.L1, defMap.L2];
 
   return (
     <div
@@ -142,13 +158,15 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
             {effectiveConfig.departmentTitle || 'BÁO CÁO MA TRẬN KỸ NĂNG ĐỘI NGŨ HẠ TẦNG (SKILL MATRIX)'}
           </h1>
           <p className="text-xs text-slate-600 mt-1 font-medium">
-            {effectiveConfig.reportSubtitle || 'Viendat Information Technology & Systems Integration Services'}
+            {effectiveConfig.reportSubtitle || 'Dữ liệu đồng bộ trực tiếp từ file SharePoint'}
           </p>
         </div>
         <div className="text-right text-xs text-slate-600 shrink-0">
-          <div>Ngày xuất báo cáo: <strong>{currentDate}</strong></div>
+          <div>
+            Ngày xuất báo cáo: <strong>{currentDate}</strong>
+          </div>
           <div className="mt-0.5">
-            Quy mô đánh giá: <strong>{totalSkills} kỹ năng · {activeMembers.length} kỹ sư</strong>
+            Quy mô: <strong>{totalSkills} kỹ năng · {activeMembers.length} thành viên</strong>
           </div>
           {isCustomDomainSet && (
             <div className="text-[10px] text-slate-500 mt-0.5 truncate max-w-xs" title={effectiveConfig.selectedDomains.join(', ')}>
@@ -159,10 +177,10 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
         </div>
       </div>
 
-      {/* Optional Department Notes / Directives */}
+      {/* Optional Notes */}
       {effectiveConfig.notes && effectiveConfig.notes.trim() && (
         <div className="mb-5 p-3 rounded-lg bg-slate-50 border border-slate-300 text-xs text-slate-800">
-          <strong className="font-bold text-slate-900 block mb-1">Mục đích & Chỉ đạo báo cáo:</strong>
+          <strong className="font-bold text-slate-900 block mb-1">Ghi chú báo cáo:</strong>
           <p className="leading-relaxed whitespace-pre-line">{effectiveConfig.notes}</p>
         </div>
       )}
@@ -174,53 +192,50 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
             <span className="text-[10px] text-slate-500 uppercase font-semibold block">Tổng Kỹ Năng Báo Cáo</span>
             <div className="text-2xl font-bold text-slate-900">{totalSkills}</div>
             <span className="text-[10px] text-slate-500">
-              {selectedDomainCount} Phân khúc ({activeMembers.length} nhân sự)
+              {selectedDomainCount} Phân khúc ({activeMembers.length} thành viên)
             </span>
           </div>
           <div className="p-1">
-            <span className="text-[10px] text-slate-500 uppercase font-semibold block">Sẵn Sàng Triển Khai</span>
+            <span className="text-[10px] text-slate-500 uppercase font-semibold block">Có Nhân Sự Đạt L2</span>
             <div className="text-2xl font-bold text-emerald-800">
               {readySkills} ({totalSkills > 0 ? Math.round((readySkills / totalSkills) * 100) : 0}%)
             </div>
-            <span className="text-[10px] text-slate-500">Đạt chuẩn L2 (Lab thành công)</span>
+            <span className="text-[10px] text-slate-500">{defMap.L2.name}</span>
           </div>
           <div className="p-1">
-            <span className="text-[10px] text-slate-500 uppercase font-semibold block">Độ Phủ An Toàn</span>
+            <span className="text-[10px] text-slate-500 uppercase font-semibold block">Đủ SME & Backup</span>
             <div className="text-2xl font-bold text-slate-900">
               {coveredSkills.length} ({totalSkills > 0 ? Math.round((coveredSkills.length / totalSkills) * 100) : 0}%)
             </div>
-            <span className="text-[10px] text-slate-500">Đủ Chuyên gia SME & Backup</span>
+            <span className="text-[10px] text-slate-500">Theo cột SharePoint</span>
           </div>
           <div className="p-1">
-            <span className="text-[10px] text-slate-500 uppercase font-semibold block">Rủi Ro SPOF (Thiếu Backup)</span>
+            <span className="text-[10px] text-slate-500 uppercase font-semibold block">Thiếu Backup (SPOF)</span>
             <div className="text-2xl font-bold text-amber-800">
               {spofSkills.length} ({totalSkills > 0 ? Math.round((spofSkills.length / totalSkills) * 100) : 0}%)
             </div>
             <span className="text-[10px] text-slate-500">
-              {unassignedSkills.length > 0 ? `+ ${unassignedSkills.length} trống cả SME & Backup` : 'Chỉ 1 người phụ trách'}
+              {unassignedSkills.length > 0 ? `+ ${unassignedSkills.length} trống SME & Backup` : 'Có Owner/SME, trống Backup'}
             </span>
           </div>
         </div>
       )}
 
-      {/* Competency Standard Legend */}
+      {/* Competency Standard Legend from Sheet 2 */}
       {effectiveConfig.showCompetencyLegend && (
         <div className="mb-4 text-[10px] flex flex-wrap items-center gap-3 p-2 border border-slate-200 bg-slate-50 print-break-inside-avoid">
-          <strong className="font-bold text-slate-900">Quy chuẩn đánh giá năng lực thực hành Lab (L0 - L2):</strong>
-          <span className="inline-flex items-center gap-1">
-            <strong className="text-slate-700 font-bold">L0:</strong>
-            <span className="text-slate-600">Chưa biết gì (0đ)</span>
-          </span>
+          <strong className="font-bold text-slate-900">Định nghĩa mức năng lực (Sheet Competency Definition):</strong>
+          {legendItems.map((item, idx) => (
+            <React.Fragment key={item.level}>
+              {idx > 0 && <span>·</span>}
+              <span className="inline-flex items-center gap-1">
+                <strong className="text-slate-800 font-bold">{item.level}:</strong>
+                <span className="text-slate-600">{item.name}</span>
+              </span>
+            </React.Fragment>
+          ))}
           <span>·</span>
-          <span className="inline-flex items-center gap-1">
-            <strong className="text-orange-800 font-bold">L1:</strong>
-            <span className="text-slate-600">Đã biết nhưng lab chưa thành công hoặc chưa lab (1đ)</span>
-          </span>
-          <span>·</span>
-          <span className="inline-flex items-center gap-1">
-            <strong className="text-emerald-800 font-bold">L2:</strong>
-            <span className="text-slate-600">Đã biết và Lab thành công (2đ)</span>
-          </span>
+          <span className="text-slate-500 italic">—: Ô trống chưa đánh giá</span>
         </div>
       )}
 
@@ -238,30 +253,26 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
               <th className="p-1.5 border-r border-slate-300 min-w-[140px]">Tên Kỹ Năng</th>
             )}
 
-            {/* Selected Members */}
             {activeMembers.map(m => (
               <th key={m.name} className="p-1.5 border-r border-slate-300 text-center w-12 font-bold">
                 {m.name}
               </th>
             ))}
 
-            {/* Role & Responsibility Columns */}
             {effectiveConfig.visibleColumns.showOwner && (
-              <th className="p-1.5 border-r border-slate-300 w-16 text-center">Phụ Trách</th>
+              <th className="p-1.5 border-r border-slate-300 w-16 text-center">Owner</th>
             )}
             {effectiveConfig.visibleColumns.showBackup && (
-              <th className="p-1.5 border-r border-slate-300 w-16 text-center">Dự Phòng</th>
+              <th className="p-1.5 border-r border-slate-300 w-16 text-center">Backup</th>
             )}
             {effectiveConfig.visibleColumns.showSme && (
-              <th className="p-1.5 border-r border-slate-300 w-16 text-center">Chuyên Gia</th>
+              <th className="p-1.5 border-r border-slate-300 w-16 text-center">SME</th>
             )}
 
-            {/* Optional Evidence Column */}
             {effectiveConfig.visibleColumns.showEvidence && (
-              <th className="p-1.5 border-r border-slate-300 min-w-[100px]">Minh Chứng / Lab Cert</th>
+              <th className="p-1.5 border-r border-slate-300 min-w-[100px]">Minh Chứng</th>
             )}
 
-            {/* Metrics */}
             {effectiveConfig.visibleColumns.showAvgScore && (
               <th className="p-1.5 border-r border-slate-300 text-center w-12">Đ.TB</th>
             )}
@@ -273,23 +284,15 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
         <tbody className="divide-y divide-slate-300">
           {reportSkills.length === 0 ? (
             <tr>
-              <td
-                colSpan={20}
-                className="p-6 text-center text-slate-500 italic bg-white"
-              >
-                Không có kỹ năng nào phù hợp với tiêu chí lọc domain hoặc phòng ban đã chọn.
+              <td colSpan={20} className="p-6 text-center text-slate-500 italic bg-white">
+                Không có kỹ năng nào phù hợp với tiêu chí đã chọn.
               </td>
             </tr>
           ) : (
             reportSkills.map((s, idx) => {
-              const scores = activeMembers.map(m => COMPETENCY_DEFINITIONS[s.ratings[m.name] || 'L0']?.score || 0);
-              const avg = activeMembers.length > 0
-                ? (scores.reduce((a, b) => a + b, 0) / activeMembers.length).toFixed(1)
-                : '0.0';
-              const l2Count = scores.filter(sc => sc >= 2).length;
-              const l2Pct = activeMembers.length > 0
-                ? Math.round((l2Count / activeMembers.length) * 100)
-                : 0;
+              const rowStats = computeSkillStats(s, activeMembers);
+              const avg = rowStats.avgScore !== null ? rowStats.avgScore.toFixed(1) : '—';
+              const l2Pct = rowStats.l2Rate !== null ? `${rowStats.l2Rate}%` : '—';
 
               return (
                 <tr key={s.id} className={idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
@@ -309,9 +312,8 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
                     </td>
                   )}
 
-                  {/* Member ratings */}
                   {activeMembers.map(m => {
-                    const lvl = s.ratings[m.name] || 'L0';
+                    const lvl = normalizeRating(s.ratings?.[m.name]);
                     const isL2 = lvl === 'L2';
                     const isL1 = lvl === 'L1';
 
@@ -323,15 +325,16 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
                             ? 'bg-emerald-50 text-emerald-900 font-black'
                             : isL1
                             ? 'bg-orange-50 text-orange-900'
-                            : 'text-slate-400'
+                            : lvl === 'L0'
+                            ? 'text-slate-600'
+                            : 'text-slate-400 font-normal'
                         }`}
                       >
-                        {lvl}
+                        {lvl || '—'}
                       </td>
                     );
                   })}
 
-                  {/* Roles - Use real data, leave blank if empty */}
                   {effectiveConfig.visibleColumns.showOwner && (
                     <td className="p-1 border-r border-slate-300 text-center font-medium">
                       {s.owner || ''}
@@ -348,14 +351,12 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
                     </td>
                   )}
 
-                  {/* Evidence */}
                   {effectiveConfig.visibleColumns.showEvidence && (
                     <td className="p-1 border-r border-slate-300 text-slate-600 truncate max-w-[150px]">
-                      {s.evidence || '-'}
+                      {s.evidence || '—'}
                     </td>
                   )}
 
-                  {/* Metrics */}
                   {effectiveConfig.visibleColumns.showAvgScore && (
                     <td className={`p-1 text-center font-mono font-bold ${effectiveConfig.visibleColumns.showL2Rate ? 'border-r border-slate-300' : ''}`}>
                       {avg}
@@ -363,7 +364,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
                   )}
                   {effectiveConfig.visibleColumns.showL2Rate && (
                     <td className="p-1 text-center font-mono font-semibold text-emerald-800">
-                      {l2Pct}%
+                      {l2Pct}
                     </td>
                   )}
                 </tr>
@@ -373,7 +374,6 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
         </tbody>
       </table>
 
-      {/* Signature & Sign-off footer */}
       {effectiveConfig.showSignatures && (
         <div className="mt-8 pt-6 border-t border-slate-400 grid grid-cols-3 text-center text-xs print-break-inside-avoid">
           <div>

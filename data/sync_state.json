@@ -1,13 +1,20 @@
 {
   "url": "https://viendatvidaco-my.sharepoint.com/:x:/g/personal/sanghp_viendat_com/IQB36SrdN_ydQreldzHIPv0_AZRCQAFKmucHJgqTLElvuoI?download=1",
   "lastChecksum": "64a8a8cca4a6d2161f3b0331ca79c399",
-  "lastCheckTime": "2026-11-09 08:45:12",
-  "lastSyncTime": "2026-11-09 08:45:12",
+  "lastCheckTime": "2026-12-14 13:05:54",
+  "lastSyncTime": "2026-12-14 13:05:54",
   "status": "success",
   "intervalMinutes": 5,
   "enabled": true,
   "autoPushOnEdit": false,
   "history": [
+    {
+      "timestamp": "2026-12-14 13:05:54",
+      "status": "updated",
+      "message": "Đã kiểm tra và cập nhật 122 thay đổi kỹ năng, 9 thành viên từ File tải lên (last_downloaded.xlsx)",
+      "itemCount": 122,
+      "diffCount": 122
+    },
     {
       "timestamp": "2026-11-09 08:45:12",
       "status": "updated",
@@ -165,15 +172,39 @@
       "message": "Đồng bộ thủ công tức thì: Đã kiểm tra và cập nhật 3 mục thay đổi từ SharePoint Excel Trực Tuyến (Tổng 118 kỹ năng)",
       "itemCount": 118,
       "diffCount": 3
-    },
-    {
-      "timestamp": "2026-10-01 14:49:20",
-      "status": "updated",
-      "message": "Đồng bộ thủ công tức thì: Đã kiểm tra và cập nhật 3 mục thay đổi từ SharePoint Excel Trực Tuyến (Tổng 118 kỹ năng)",
-      "itemCount": 118,
-      "diffCount": 3
     }
   ],
   "lastError": "",
-  "lastSaveTime": "2026-09-28T14:41:54.743Z"
+  "lastSaveTime": "2026-09-28T14:41:54.743Z",
+  "members": [
+    "Toàn",
+    "Long",
+    "Tuấn",
+    "Duy",
+    "Sang",
+    "Bảo",
+    "Thông",
+    "Khánh",
+    "NV.A"
+  ],
+  "competencyDefinitions": [
+    {
+      "level": "L0",
+      "name": "Chưa có kiến thức",
+      "description": "Chưa biết hoặc chưa từng tiếp cận kỹ năng/công nghệ này.",
+      "score": 0
+    },
+    {
+      "level": "L1",
+      "name": "Đã biết, chưa thực hành thành công",
+      "description": "Đã có kiến thức cơ bản nhưng chưa thực hiện bài lab, hoặc đã thực hiện nhưng chưa hoàn thành thành công.",
+      "score": 1
+    },
+    {
+      "level": "L2",
+      "name": "Đã thực hành thành công",
+      "description": "Có kiến thức và đã hoàn thành bài lab thành công; có thể thực hiện lại theo tài liệu hoặc hướng dẫn.",
+      "score": 2
+    }
+  ]
 }

@@ -12,7 +12,6 @@ interface FilterBarProps {
   filteredCount: number;
   skills?: SkillItem[];
   onReset: () => void;
-  onOpenManageDomains?: () => void;
 }
 
 export const FilterBar: React.FC<FilterBarProps> = ({
@@ -23,8 +22,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   totalCount,
   filteredCount,
   skills,
-  onReset,
-  onOpenManageDomains
+  onReset
 }) => {
   const isFiltered =
     filter.searchQuery !== '' ||
@@ -75,16 +73,6 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               <Layers className="w-3.5 h-3.5 text-slate-400" />
               <span>Phân Khúc Domain ({domains.length})</span>
             </label>
-            {onOpenManageDomains && (
-              <button
-                type="button"
-                onClick={onOpenManageDomains}
-                className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 hover:underline"
-                title="Thêm/Sửa/Đổi tên/Xóa danh mục Domain"
-              >
-                + Quản lý
-              </button>
-            )}
           </div>
           <select
             value={filter.selectedDomain}

@@ -1,51 +1,38 @@
 import React from 'react';
 import { ActiveTab } from '../types/skills';
-import { SyncState } from './SyncSettingsModal';
 import { 
   FileSpreadsheet, 
   Printer, 
-  Upload, 
   Layers, 
   BarChart3, 
-  History,
   FolderSync,
-  BookOpen
+  BookOpen,
+  Lock
 } from 'lucide-react';
 
 interface HeaderProps {
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
-  onOpenImport: () => void;
   onExportCSV: () => void;
   onExportExcel: () => void;
   onPrintPDF: () => void;
   totalSkills: number;
-  syncState: SyncState | null;
+  totalMembers: number;
   isSyncing: boolean;
-  onTriggerSync: () => void;
-  onOpenSyncSettings: () => void;
   onOpenManualSync: () => void;
   onOpenCompetencyModal: () => void;
-  onOpenAuditLog?: () => void;
-  auditLogCount?: number;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
   setActiveTab,
-  onOpenImport,
-  onExportCSV,
   onExportExcel,
   onPrintPDF,
   totalSkills,
-  syncState,
+  totalMembers,
   isSyncing,
-  onTriggerSync,
-  onOpenSyncSettings,
   onOpenManualSync,
-  onOpenCompetencyModal,
-  onOpenAuditLog,
-  auditLogCount
+  onOpenCompetencyModal
 }) => {
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs no-print">
@@ -61,24 +48,19 @@ export const Header: React.FC<HeaderProps> = ({
               />
               <span className="hidden sm:inline-block w-px h-6 bg-slate-200" />
               <div>
-                <span className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 block leading-tight group-hover:text-indigo-600 transition-colors">
-                  Skill Matrix
-                </span>
-                <div className="flex items-center gap-2 text-[11px] text-slate-500 font-medium">
-                  <span>{totalSkills} Kỹ Năng Hạ Tầng</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 leading-tight group-hover:text-indigo-600 transition-colors">
+                    Skill Matrix
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold" title="Dữ liệu trên web chỉ hiển thị và xem, đồng bộ từ SharePoint">
+                    <Lock className="w-2.5 h-2.5 text-slate-500" />
+                    <span>Chỉ Xem</span>
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
+                  <span>{totalSkills} Kỹ Năng</span>
                   <span>·</span>
-                  {/* Database Primary status chip */}
-                  <button
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onOpenManualSync();
-                    }}
-                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
-                    title="Cơ sở dữ liệu chính: Supabase (Lưu tự động). Nhấp để mở trung tâm đồng bộ."
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span className="font-bold">Database: Supabase (Tự Động)</span>
-                  </button>
+                  <span>{totalMembers} Thành Viên</span>
                 </div>
               </div>
             </a>
@@ -113,23 +95,6 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Zone 3: Primary Action Buttons */}
           <div className="flex items-center gap-2">
-            {/* Audit Log / History Button */}
-            {onOpenAuditLog && (
-              <button
-                onClick={onOpenAuditLog}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200/90 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 rounded-lg transition-colors shadow-2xs relative"
-                title="Xem lịch sử các lần thay đổi đánh giá"
-              >
-                <History className="w-3.5 h-3.5 text-indigo-600" />
-                <span className="hidden sm:inline">Lịch Sử</span>
-                {auditLogCount !== undefined && auditLogCount > 0 && (
-                  <span className="inline-flex items-center justify-center px-1.5 py-0.2 text-[10px] font-bold text-white bg-indigo-600 rounded-full">
-                    {auditLogCount}
-                  </span>
-                )}
-              </button>
-            )}
-
             {/* Competency Framework Button */}
             <button
               onClick={onOpenCompetencyModal}
@@ -140,24 +105,15 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden xl:inline">Mức Độ L0-L2</span>
             </button>
 
-            {/* TWO-WAY SHAREPOINT MANUAL SYNC BUTTON */}
+            {/* SHAREPOINT -> WEB PULL SYNC BUTTON */}
             <button
               onClick={onOpenManualSync}
               disabled={isSyncing}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 active:scale-95 disabled:opacity-50 rounded-lg transition-all shadow-xs cursor-pointer"
-              title="Mở trung tâm đồng bộ: Kéo từ SharePoint về Web hoặc Quản lý Supabase"
+              title="Kéo dữ liệu kỹ năng & thành viên mới nhất từ SharePoint về Web"
             >
               <FolderSync className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>{isSyncing ? 'Đang Xử Lý...' : 'Đồng Bộ Thủ Công (SharePoint/Excel)'}</span>
-            </button>
-
-            <button
-              onClick={onOpenImport}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200/90 hover:bg-slate-50 hover:text-slate-900 rounded-lg transition-colors shadow-2xs"
-              title="Nhập dữ liệu Excel thủ công"
-            >
-              <Upload className="w-3.5 h-3.5 text-slate-500" />
-              <span className="hidden lg:inline">Nhập Excel</span>
+              <span>{isSyncing ? 'Đang Đồng Bộ...' : 'Đồng Bộ SharePoint ➔ Web'}</span>
             </button>
 
             <button

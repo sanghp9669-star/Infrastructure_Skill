@@ -1,24 +1,19 @@
 import React, { useState } from 'react';
 import { 
+  CompetencyDef,
+  CompetencyLevel,
   HeatmapConfig, 
   HeatmapDisplayStyle, 
-  HeatmapIntensity, 
-  HeatmapTheme 
+  HeatmapIntensity
 } from '../types/skills';
 import { 
   Flame, 
   X, 
   Check, 
   Palette, 
-  Zap, 
-  Sliders, 
   Eye, 
   RotateCcw, 
-  Sparkles, 
-  Type, 
-  MousePointer, 
-  ShieldAlert,
-  HelpCircle
+  Type
 } from 'lucide-react';
 
 export const DEFAULT_HEATMAP_CONFIG: HeatmapConfig = {
@@ -27,17 +22,14 @@ export const DEFAULT_HEATMAP_CONFIG: HeatmapConfig = {
   intensity: 'medium',
   displayStyle: 'both',
   quickCycleMode: false,
-  customLabels: {
-    L0: 'Chưa biết gì',
-    L1: 'Đã biết nhưng lab chưa thành công hoặc chưa lab',
-    L2: 'Đã biết và Lab thành công'
-  }
+  customLabels: {}
 };
 
 interface HeatmapConfigModalProps {
   isOpen: boolean;
   onClose: () => void;
   config: HeatmapConfig;
+  competencyDefMap?: Record<CompetencyLevel, CompetencyDef>;
   onSaveConfig: (updated: HeatmapConfig) => void;
 }
 
@@ -45,10 +37,11 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
   isOpen,
   onClose,
   config,
+  competencyDefMap,
   onSaveConfig
 }) => {
   const [tempConfig, setTempConfig] = useState<HeatmapConfig>(config);
-  const [activeTab, setActiveTab] = useState<'theme' | 'interaction' | 'labels'>('theme');
+  const [activeTab, setActiveTab] = useState<'theme' | 'labels'>('theme');
 
   // Sync state when modal opens
   React.useEffect(() => {
@@ -207,7 +200,7 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Tùy chỉnh bảng màu gradient, cường độ hiển thị, chế độ thao tác 1 chạm và nhãn cấp độ
+                Tùy chỉnh bảng màu gradient, cường độ hiển thị và nhãn cấp độ
               </p>
             </div>
           </div>
@@ -235,18 +228,6 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
             <span>Dải Màu & Cường Độ</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('interaction')}
-            className={`flex items-center gap-1.5 pb-2.5 px-3 text-xs font-bold border-b-2 transition-all ${
-              activeTab === 'interaction'
-                ? 'border-indigo-600 text-indigo-700'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <MousePointer className="w-3.5 h-3.5" />
-            <span>Thao Tác Nhấp Chuột (1 Chạm)</span>
-          </button>
 
           <button
             type="button"
@@ -482,52 +463,6 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
             </div>
           )}
 
-          {activeTab === 'interaction' && (
-            <div className="space-y-4">
-              {/* Quick Cycle Mode Toggle */}
-              <div className="p-4 bg-indigo-50/50 rounded-xl border border-indigo-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Zap className="w-5 h-5 text-indigo-600 fill-indigo-600" />
-                    <div>
-                      <span className="font-bold text-sm text-slate-900 block">
-                        Chế Độ Nhấp 1 Chạm Đổi Nhanh (Quick-Click Cycle)
-                      </span>
-                      <span className="text-xs text-slate-600">
-                        Giúp kỹ sư hoặc quản lý đánh giá nhanh ma trận 94 kỹ năng mà không cần qua menu popover
-                      </span>
-                    </div>
-                  </div>
-
-                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                    <input
-                      type="checkbox"
-                      checked={tempConfig.quickCycleMode}
-                      onChange={e => setTempConfig({ ...tempConfig, quickCycleMode: e.target.checked })}
-                      className="sr-only peer"
-                    />
-                    <div className="w-11 h-6 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
-                  </label>
-                </div>
-
-                <div className="p-3 bg-white rounded-lg border border-indigo-100 text-xs space-y-1.5 text-slate-700">
-                  <strong className="text-indigo-900 block font-bold">Cơ chế hoạt động khi bật:</strong>
-                  <ul className="list-disc pl-5 space-y-1">
-                    <li>
-                      <strong>Nhấp chuột trái 1 lần:</strong> Tự động tăng vòng lặp cấp độ: <span className="font-mono font-bold text-slate-600">L0</span> ➔ <span className="font-mono font-bold text-amber-700">L1</span> ➔ <span className="font-mono font-bold text-emerald-700">L2</span> ➔ <span className="font-mono font-bold text-slate-600">L0</span>.
-                    </li>
-                    <li>
-                      <strong>Nhấp chuột phải:</strong> Mở menu đầy đủ để chọn nhanh bất kỳ cấp độ nào nếu muốn.
-                    </li>
-                    <li>
-                      <strong>Phím tắt bàn phím:</strong> Di chuột vào ô và nhấn phím <kbd className="px-1.5 py-0.5 bg-slate-100 border rounded font-mono">0</kbd>, <kbd className="px-1.5 py-0.5 bg-slate-100 border rounded font-mono">1</kbd>, hoặc <kbd className="px-1.5 py-0.5 bg-slate-100 border rounded font-mono">2</kbd> để gán cấp độ ngay tức khắc.
-                    </li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-          )}
-
           {activeTab === 'labels' && (
             <div className="space-y-4">
               <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-600">
@@ -542,7 +477,8 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
                   </label>
                   <input
                     type="text"
-                    value={tempConfig.customLabels?.L0 || 'Chưa biết gì'}
+                    placeholder={competencyDefMap?.L0?.name || 'L0'}
+                    value={tempConfig.customLabels?.L0 ?? ''}
                     onChange={e => setTempConfig({
                       ...tempConfig,
                       customLabels: { ...tempConfig.customLabels, L0: e.target.value }
@@ -558,7 +494,8 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
                   </label>
                   <input
                     type="text"
-                    value={tempConfig.customLabels?.L1 || 'Đã biết nhưng lab chưa thành công hoặc chưa lab'}
+                    placeholder={competencyDefMap?.L1?.name || 'L1'}
+                    value={tempConfig.customLabels?.L1 ?? ''}
                     onChange={e => setTempConfig({
                       ...tempConfig,
                       customLabels: { ...tempConfig.customLabels, L1: e.target.value }
@@ -574,7 +511,8 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
                   </label>
                   <input
                     type="text"
-                    value={tempConfig.customLabels?.L2 || 'Đã biết và Lab thành công'}
+                    placeholder={competencyDefMap?.L2?.name || 'L2'}
+                    value={tempConfig.customLabels?.L2 ?? ''}
                     onChange={e => setTempConfig({
                       ...tempConfig,
                       customLabels: { ...tempConfig.customLabels, L2: e.target.value }
@@ -594,14 +532,14 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
                 <span>Xem Trước Hiển Thị Trực Quan (Live Preview):</span>
               </span>
               <span className="text-[11px] text-slate-500">
-                Chế độ 1 chạm: <strong>{tempConfig.quickCycleMode ? 'Bật (1-Click Cycle)' : 'Tắt (Menu)'}</strong>
+                Chế độ: <strong>Chỉ Xem</strong>
               </span>
             </div>
 
             <div className="bg-white p-3 rounded-lg border border-slate-200 flex items-center justify-around gap-4 text-xs">
               {(['L0', 'L1', 'L2'] as const).map(lvl => {
                 const s = getMockStyle(lvl);
-                const label = tempConfig.customLabels?.[lvl] || (lvl === 'L0' ? 'Chưa biết gì' : lvl === 'L1' ? 'Đã biết (Chưa Lab)' : 'Đã Lab thành công');
+                const label = tempConfig.customLabels?.[lvl] || competencyDefMap?.[lvl]?.name || lvl;
 
                 return (
                   <div key={lvl} className={`p-3 rounded-lg border text-center flex-1 transition-all ${s.cell}`}>

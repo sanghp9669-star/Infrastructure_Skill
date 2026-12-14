@@ -1,74 +1,68 @@
 import React, { useState, useMemo } from 'react';
-import { CompetencyLevel, SkillItem, TeamMember } from '../types/skills';
-import { COMPETENCY_DEFINITIONS } from '../data/initialData';
-import { 
-  Radar, 
-  Layers, 
-  Grid3X3, 
-  Award, 
-  ShieldCheck, 
-  ShieldAlert, 
-  PieChart as PieIcon, 
-  Sparkles, 
-  TrendingUp, 
-  Filter, 
-  UserCheck, 
-  CheckCircle2, 
-  AlertTriangle,
-  ChevronRight,
-  Info
+import { SharePointCompetencyDef, SkillItem, TeamMember } from '../types/skills';
+import { buildCompetencyDefMap, getEvaluatedScore, normalizeRating } from '../utils/competencyUtils';
+import {
+  Radar,
+  Grid3X3,
+  Award,
+  ShieldCheck,
+  ShieldAlert,
+  PieChart as PieIcon,
+  Filter,
+  CheckCircle2,
+  AlertTriangle
 } from 'lucide-react';
 
 interface AdvancedDataVisualizationsProps {
   skills: SkillItem[];
   members: TeamMember[];
+  competencyDefs?: SharePointCompetencyDef[];
 }
 
 export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProps> = ({
   skills,
-  members
+  members,
+  competencyDefs
 }) => {
   const [selectedEngineerForRadar, setSelectedEngineerForRadar] = useState<string>('all');
   const [heatmapDomainFilter, setHeatmapDomainFilter] = useState<string>('all');
   const [activeSubTab, setActiveSubTab] = useState<'radar' | 'heatmap' | 'spof_donut' | 'certs'>('radar');
 
-  // 1. Radar Chart Data: Compute average score per domain for Team vs Selected Member
-  const domains = useMemo(() => Array.from(new Set(skills.map(s => s.domain))).sort(), [skills]);
+  const defMap = useMemo(() => buildCompetencyDefMap(competencyDefs), [competencyDefs]);
+  const domains = useMemo(() => Array.from(new Set(skills.map(s => s.domain).filter(Boolean))).sort(), [skills]);
 
+  // 1. Domain Average Score strictly over evaluated SharePoint cells
   const radarDomainData = useMemo(() => {
     return domains.map(domain => {
       const domainSkills = skills.filter(s => s.domain === domain);
-      
-      // Team average
-      let teamScoreSum = 0;
-      let teamScoreCount = 0;
 
-      // Selected member average
+      let teamScoreSum = 0;
+      let teamEvalCount = 0;
+
       let memberScoreSum = 0;
-      let memberScoreCount = 0;
+      let memberEvalCount = 0;
 
       domainSkills.forEach(s => {
         members.forEach(m => {
-          const lvl = s.ratings[m.name] || 'L0';
-          const score = COMPETENCY_DEFINITIONS[lvl]?.score || 0;
+          const score = getEvaluatedScore(s.ratings?.[m.name]);
+          if (score === null) return;
           teamScoreSum += score;
-          teamScoreCount++;
+          teamEvalCount++;
 
           if (selectedEngineerForRadar !== 'all' && m.name === selectedEngineerForRadar) {
             memberScoreSum += score;
-            memberScoreCount++;
+            memberEvalCount++;
           }
         });
       });
 
-      const teamAvg = teamScoreCount > 0 ? Number((teamScoreSum / teamScoreCount).toFixed(2)) : 0;
-      const memberAvg = memberScoreCount > 0 ? Number((memberScoreSum / memberScoreCount).toFixed(2)) : 0;
+      const teamAvg = teamEvalCount > 0 ? Number((teamScoreSum / teamEvalCount).toFixed(2)) : null;
+      const memberAvg = memberEvalCount > 0 ? Number((memberScoreSum / memberEvalCount).toFixed(2)) : null;
 
-      // L2 count in this domain
-      const l2Count = domainSkills.filter(s => 
-        selectedEngineerForRadar === 'all' 
-          ? members.some(m => s.ratings[m.name] === 'L2')
-          : s.ratings[selectedEngineerForRadar] === 'L2'
+      const l2Count = domainSkills.filter(s =>
+        selectedEngineerForRadar === 'all'
+          ? members.some(m => (getEvaluatedScore(s.ratings?.[m.name]) ?? -1) >= 2)
+          : (getEvaluatedScore(s.ratings?.[selectedEngineerForRadar]) ?? -1) >= 2
       ).length;
 
       return {
@@ -76,19 +70,21 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
         totalSkills: domainSkills.length,
         teamAvg,
         memberAvg,
+        teamEvalCount,
+        memberEvalCount,
         l2Count,
         l2Percentage: domainSkills.length > 0 ? Math.round((l2Count / domainSkills.length) * 100) : 0
       };
     });
   }, [domains, skills, members, selectedEngineerForRadar]);
 
-  // 2. SPOF & Coverage Donut Statistics
+  // 2. SPOF & Role Coverage Statistics
   const coverageStats = useMemo(() => {
-    let totalSkills = skills.length;
-    let fullCoverage = 0; // Owner + Backup + SME
-    let missingBackup = 0; // Has SME/Owner but no Backup (SPOF)
-    let missingSME = 0; // No SME
-    let noRolesAssigned = 0; // No Owner, Backup or SME
+    const totalSkills = skills.length;
+    let fullCoverage = 0;
+    let missingBackup = 0;
+    let missingSME = 0;
+    let noRolesAssigned = 0;
 
     skills.forEach(s => {
       const hasOwner = Boolean(s.owner);
@@ -124,7 +120,7 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
     };
   }, [skills]);
 
-  // 3. Certifications & Evidence Data
+  // 3. Evidence / Certifications from SharePoint
   const certStats = useMemo(() => {
     const certsByMember: Record<string, { member: TeamMember; certList: string[] }> = {};
     let totalCertsCount = 0;
@@ -134,15 +130,18 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
     });
 
     skills.forEach(s => {
-      if (s.evidence && s.evidence.trim()) {
-        members.forEach(m => {
-          const lvl = s.ratings[m.name] || 'L0';
-          if (lvl === 'L2') {
-            certsByMember[m.name]?.certList.push(`${s.skill} (${s.domain})`);
-            totalCertsCount++;
-          }
-        });
-      }
+      members.forEach(m => {
+        const memEvidence = s.memberEvidence?.[m.name]?.trim();
+        const sharedEvidence = s.evidence?.trim();
+        const lvl = normalizeRating(s.ratings?.[m.name]);
+        if (memEvidence) {
+          certsByMember[m.name]?.certList.push(`${s.skill}: ${memEvidence}`);
+          totalCertsCount++;
+        } else if (sharedEvidence && lvl === 'L2') {
+          certsByMember[m.name]?.certList.push(`${s.skill}: ${sharedEvidence}`);
+          totalCertsCount++;
+        }
+      });
     });
 
     return {
@@ -167,16 +166,15 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
           </div>
           <div>
             <h3 className="text-base font-bold text-slate-900 tracking-tight">
-              Biểu Đồ Trực Quan Năng Lực Đa Chiều & Ma Trận Nhiệt (Advanced Analytics)
+              Phân Tích Chi Tiết Theo Domain & Ma Trận Nhiệt 2D
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Phân tích đa chiều năng lực 14 domains, ma trận nhiệt kỹ sư $L0 - L2$, bảo vệ rủi ro SPOF và hồ sơ chứng chỉ.
+              Dữ liệu thực tế trên {domains.length} domains và {members.length} thành viên từ file SharePoint (ô trống hiển thị —).
             </p>
           </div>
         </div>
 
-        {/* Sub-tab navigation */}
-        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
+        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs flex-wrap">
           <button
             type="button"
             onClick={() => setActiveSubTab('radar')}
@@ -185,7 +183,7 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
             }`}
           >
             <Radar className="w-3.5 h-3.5" />
-            <span>Đồ Thị Multi-Domain</span>
+            <span>Điểm Theo Domain</span>
           </button>
 
           <button
@@ -207,7 +205,7 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
             }`}
           >
             <ShieldAlert className="w-3.5 h-3.5" />
-            <span>Bảo Vệ SPOF</span>
+            <span>Phân Bổ Vai Trò</span>
           </button>
 
           <button
@@ -218,26 +216,26 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
             }`}
           >
             <Award className="w-3.5 h-3.5" />
-            <span>Hồ Sơ Chứng Chỉ</span>
+            <span>Minh Chứng</span>
           </button>
         </div>
       </div>
 
-      {/* VIEW 1: RADAR / MULTI-DOMAIN COMPETENCY CHART */}
+      {/* VIEW 1: MULTI-DOMAIN AVERAGES */}
       {activeSubTab === 'radar' && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
             <div className="flex items-center gap-2">
-              <span className="font-bold text-slate-800 text-xs">So Sánh Năng Lực Kỹ Sư:</span>
+              <span className="font-bold text-slate-800 text-xs">So Sánh Với Thành Viên:</span>
               <select
                 value={selectedEngineerForRadar}
                 onChange={e => setSelectedEngineerForRadar(e.target.value)}
                 className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 font-bold focus:outline-hidden focus:border-indigo-500"
               >
-                <option value="all">🌐 Toàn Đội Ngũ (Trung Bình Chung)</option>
+                <option value="all">Toàn Đội Ngũ (Trung Bình Các Ô Đã Đánh Giá)</option>
                 {members.map(m => (
                   <option key={m.name} value={m.name}>
-                    👤 Kỹ Sư: {m.name} ({m.roleTitle})
+                    {m.name}
                   </option>
                 ))}
               </select>
@@ -246,23 +244,22 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
             <div className="flex items-center gap-4 text-xs font-bold">
               <span className="flex items-center gap-1.5 text-indigo-700">
                 <span className="w-3 h-3 rounded-full bg-indigo-600 inline-block" />
-                <span>Mức Trung Bình Đội Ngũ</span>
+                <span>Trung Bình Đội Ngũ</span>
               </span>
               {selectedEngineerForRadar !== 'all' && (
                 <span className="flex items-center gap-1.5 text-emerald-700">
                   <span className="w-3 h-3 rounded-full bg-emerald-500 inline-block" />
-                  <span>Kỹ Sư {selectedEngineerForRadar}</span>
+                  <span>{selectedEngineerForRadar}</span>
                 </span>
               )}
             </div>
           </div>
 
-          {/* Polygon / Bar Visual Representation of 14 Domains Competency */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-14 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5">
             {radarDomainData.map(d => {
-              const maxVal = 2.0; // Max score L2 = 2.0
-              const teamPct = Math.min(100, Math.round((d.teamAvg / maxVal) * 100));
-              const memberPct = Math.min(100, Math.round((d.memberAvg / maxVal) * 100));
+              const maxVal = 2.0;
+              const teamPct = d.teamAvg !== null ? Math.min(100, Math.round((d.teamAvg / maxVal) * 100)) : 0;
+              const memberPct = d.memberAvg !== null ? Math.min(100, Math.round((d.memberAvg / maxVal) * 100)) : 0;
 
               return (
                 <div
@@ -274,17 +271,16 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
                       {d.domain}
                     </span>
                     <span className="text-xs font-black text-slate-900 block mt-1">
-                      {d.teamAvg} <span className="text-[9px] font-normal text-slate-400">/ 2.0</span>
+                      {d.teamAvg !== null ? d.teamAvg.toFixed(2) : '—'}{' '}
+                      <span className="text-[9px] font-normal text-slate-400">/ 2.0</span>
                     </span>
                   </div>
 
-                  {/* Dual Bar gauge */}
                   <div className="space-y-1.5 mt-3">
-                    {/* Team bar */}
                     <div>
                       <div className="flex justify-between text-[9px] text-slate-400 font-medium mb-0.5">
                         <span>Đội ngũ</span>
-                        <span>{teamPct}%</span>
+                        <span>{d.teamAvg !== null ? `${teamPct}%` : '—'}</span>
                       </div>
                       <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
                         <div
@@ -294,12 +290,11 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
                       </div>
                     </div>
 
-                    {/* Member bar if selected */}
                     {selectedEngineerForRadar !== 'all' && (
                       <div>
                         <div className="flex justify-between text-[9px] text-emerald-700 font-bold mb-0.5">
-                          <span>{selectedEngineerForRadar}</span>
-                          <span>{memberPct}%</span>
+                          <span className="truncate">{selectedEngineerForRadar}</span>
+                          <span>{d.memberAvg !== null ? `${d.memberAvg.toFixed(2)}` : '—'}</span>
                         </div>
                         <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
                           <div
@@ -312,8 +307,8 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
                   </div>
 
                   <div className="mt-2 text-[9px] font-bold text-slate-600 border-t border-slate-200/60 pt-1 flex justify-between">
-                    <span>{d.totalSkills} Kỹ Năng</span>
-                    <span className="text-emerald-700">L2: {d.l2Count} KS</span>
+                    <span>{d.totalSkills} Kỹ năng</span>
+                    <span className="text-emerald-700">L2: {d.l2Count}</span>
                   </div>
                 </div>
               );
@@ -328,37 +323,39 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
           <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
             <div className="flex items-center gap-2 text-xs">
               <Filter className="w-4 h-4 text-indigo-600" />
-              <label className="font-bold text-slate-800">Lọc theo Domain Phân Khúc:</label>
+              <label className="font-bold text-slate-800">Lọc theo Domain:</label>
               <select
                 value={heatmapDomainFilter}
                 onChange={e => setHeatmapDomainFilter(e.target.value)}
                 className="px-3 py-1 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 font-bold focus:outline-hidden focus:border-indigo-500"
               >
-                <option value="all">Tất cả {domains.length} Domains ({skills.length} Kỹ Năng)</option>
+                <option value="all">Tất cả {domains.length} Domains ({skills.length} Kỹ năng)</option>
                 {domains.map(d => (
                   <option key={d} value={d}>{d}</option>
                 ))}
               </select>
             </div>
 
-            {/* Level Legend */}
-            <div className="flex items-center gap-3 text-xs font-bold">
+            <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
               <span className="flex items-center gap-1">
                 <span className="w-3 h-3 bg-emerald-500 rounded-sm border border-emerald-600 inline-block" />
-                <span className="text-emerald-800">L2: Đã Lab thành công</span>
+                <span className="text-emerald-800">L2: {defMap.L2.name}</span>
               </span>
               <span className="flex items-center gap-1">
                 <span className="w-3 h-3 bg-amber-400 rounded-sm border border-amber-500 inline-block" />
-                <span className="text-amber-800">L1: Đã biết, chưa Lab</span>
+                <span className="text-amber-800">L1: {defMap.L1.name}</span>
               </span>
               <span className="flex items-center gap-1">
                 <span className="w-3 h-3 bg-slate-200 rounded-sm border border-slate-300 inline-block" />
-                <span className="text-slate-500">L0: Chưa tiếp cận</span>
+                <span className="text-slate-600">L0: {defMap.L0.name}</span>
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-3 h-3 bg-white rounded-sm border border-dashed border-slate-300 inline-block" />
+                <span className="text-slate-400">—: Chưa đánh giá</span>
               </span>
             </div>
           </div>
 
-          {/* 2D Heatmap Grid Table */}
           <div className="overflow-x-auto rounded-xl border border-slate-200 max-h-[500px]">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-slate-900 text-white font-bold sticky top-0 z-10 text-[11px] uppercase tracking-wider">
@@ -388,24 +385,29 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
                       {s.domain}
                     </td>
                     {members.map(m => {
-                      const lvl = s.ratings[m.name] || 'L0';
-                      const cellBg = 
-                        lvl === 'L2' ? 'bg-emerald-500 text-white font-black' :
-                        lvl === 'L1' ? 'bg-amber-300 text-amber-950 font-bold' :
-                        'bg-slate-100 text-slate-400 font-normal';
+                      const lvl = normalizeRating(s.ratings?.[m.name]);
+                      const cellBg =
+                        lvl === 'L2'
+                          ? 'bg-emerald-500 text-white font-black'
+                          : lvl === 'L1'
+                          ? 'bg-amber-300 text-amber-950 font-bold'
+                          : lvl === 'L0'
+                          ? 'bg-slate-200 text-slate-600 font-semibold'
+                          : 'bg-white text-slate-400 border border-dashed border-slate-200 font-normal';
 
                       return (
                         <td key={m.name} className="p-1.5 text-center border-r border-slate-100">
                           <span className={`inline-block w-full py-1 rounded text-center text-xs font-mono shadow-2xs ${cellBg}`}>
-                            {lvl}
+                            {lvl || '—'}
                           </span>
                         </td>
                       );
                     })}
                     <td className="p-2 text-center text-[10px] text-slate-600 font-semibold">
-                      <div className="truncate max-w-[120px]" title={`Owner: ${s.owner || '-'} | Backup: ${s.backup || '-'}`}>
-                        👑 {s.owner || '-'}<br />
-                        🛡️ {s.backup || '-'}
+                      <div className="truncate max-w-[120px]" title={`Owner: ${s.owner || '—'} | Backup: ${s.backup || '—'}`}>
+                        Owner: {s.owner || '—'}
+                        <br />
+                        Backup: {s.backup || '—'}
                       </div>
                     </td>
                   </tr>
@@ -416,86 +418,94 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
         </div>
       )}
 
-      {/* VIEW 3: SPOF & COVERAGE DONUT / METRICS */}
+      {/* VIEW 3: SPOF & ROLE COVERAGE */}
       {activeSubTab === 'spof_donut' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="p-4 bg-emerald-50/70 rounded-xl border border-emerald-200 space-y-2">
               <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>Bảo Vệ An Toàn Đầy Đủ</span>
+                <span>Đủ Owner + Backup + SME</span>
               </span>
               <div className="text-2xl font-black text-emerald-700 font-mono">
-                {coverageStats.fullCoverage} <span className="text-xs font-bold text-emerald-600">/ {coverageStats.totalSkills} Kỹ Năng ({coverageStats.fullPct}%)</span>
+                {coverageStats.fullCoverage}{' '}
+                <span className="text-xs font-bold text-emerald-600">
+                  / {coverageStats.totalSkills} ({coverageStats.fullPct}%)
+                </span>
               </div>
               <p className="text-[11px] text-emerald-800">
-                Có đủ 3 vai trò: <strong>Owner chính + Backup dự phòng + SME chuyên gia</strong>.
+                Số kỹ năng đã điền đủ cả 3 cột Owner, Backup và SME trong file SharePoint.
               </p>
             </div>
 
             <div className="p-4 bg-amber-50/70 rounded-xl border border-amber-200 space-y-2">
               <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 text-amber-600" />
-                <span>Rủi Ro Thiếu Backup (SPOF)</span>
+                <span>Có Owner/SME Nhưng Thiếu Backup</span>
               </span>
               <div className="text-2xl font-black text-amber-700 font-mono">
-                {coverageStats.missingBackup} <span className="text-xs font-bold text-amber-600">/ {coverageStats.totalSkills} Kỹ Năng ({coverageStats.backupPct}%)</span>
+                {coverageStats.missingBackup}{' '}
+                <span className="text-xs font-bold text-amber-600">
+                  / {coverageStats.totalSkills} ({coverageStats.backupPct}%)
+                </span>
               </div>
               <p className="text-[11px] text-amber-800">
-                Chỉ có 1 kỹ sư phụ trách duy nhất. Cần giao bài Lab dự phòng khẩn cấp.
+                Số kỹ năng đã có Owner hoặc SME nhưng cột Backup đang để trống.
               </p>
             </div>
 
             <div className="p-4 bg-rose-50/70 rounded-xl border border-rose-200 space-y-2">
               <span className="text-xs font-bold text-rose-900 flex items-center gap-1.5">
                 <ShieldAlert className="w-4 h-4 text-rose-600" />
-                <span>Thiếu SME Hoặc Chưa Gán Vai Trò</span>
+                <span>Chưa Gán Vai Trò / Thiếu SME</span>
               </span>
               <div className="text-2xl font-black text-rose-700 font-mono">
-                {coverageStats.missingSME + coverageStats.noRolesAssigned} <span className="text-xs font-bold text-rose-600">/ {coverageStats.totalSkills} Kỹ Năng</span>
+                {coverageStats.missingSME + coverageStats.noRolesAssigned}{' '}
+                <span className="text-xs font-bold text-rose-600">
+                  / {coverageStats.totalSkills}
+                </span>
               </div>
               <p className="text-[11px] text-rose-800">
-                Chưa có chuyên gia SME định hướng hoặc chưa phân công trách nhiệm.
+                Số kỹ năng có cột SME hoặc toàn bộ cột vai trò đang trống trong file SharePoint.
               </p>
             </div>
           </div>
 
-          {/* Progress Bar Breakdown */}
           <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
             <span className="text-xs font-bold text-slate-800 block">
-              Tỷ Lệ Phân Bổ An Toàn Ma Trận Kỹ Năng Vận Hành
+              Tỷ Lệ Phân Bổ Cột Vai Trò Từ File SharePoint
             </span>
             <div className="w-full h-4 bg-slate-200 rounded-full flex overflow-hidden shadow-2xs">
               <div
                 style={{ width: `${coverageStats.fullPct}%` }}
                 className="bg-emerald-500 h-full"
-                title={`Đầy đủ bảo vệ: ${coverageStats.fullPct}%`}
+                title={`Đầy đủ vai trò: ${coverageStats.fullPct}%`}
               />
               <div
                 style={{ width: `${coverageStats.backupPct}%` }}
                 className="bg-amber-400 h-full"
-                title={`Thiếu Backup (SPOF): ${coverageStats.backupPct}%`}
+                title={`Thiếu Backup: ${coverageStats.backupPct}%`}
               />
               <div
-                style={{ width: `${100 - coverageStats.fullPct - coverageStats.backupPct}%` }}
+                style={{ width: `${Math.max(0, 100 - coverageStats.fullPct - coverageStats.backupPct)}%` }}
                 className="bg-rose-500 h-full"
-                title={`Thiếu SME / Chưa gán: ${100 - coverageStats.fullPct - coverageStats.backupPct}%`}
+                title={`Thiếu SME / Chưa gán: ${Math.max(0, 100 - coverageStats.fullPct - coverageStats.backupPct)}%`}
               />
             </div>
           </div>
         </div>
       )}
 
-      {/* VIEW 4: CERTIFICATIONS PORTFOLIO */}
+      {/* VIEW 4: EVIDENCE / CERTIFICATIONS */}
       {activeSubTab === 'certs' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h4 className="font-bold text-slate-900 text-xs flex items-center gap-2">
               <Award className="w-4 h-4 text-indigo-600" />
-              <span>Hồ Sơ Năng Lực & Bằng Cấp Chứng Chỉ Quốc Tế Của 9 Kỹ Sư</span>
+              <span>Minh Chứng Ghi Nhận Theo {members.length} Thành Viên</span>
             </h4>
             <span className="text-xs font-bold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-200">
-              Tổng số {certStats.totalCertsCount} chứng chỉ / minh chứng xác thực
+              {certStats.totalCertsCount} minh chứng có dữ liệu
             </span>
           </div>
 
@@ -508,12 +518,11 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
                   </div>
                   <div>
                     <span className="font-bold text-slate-900 text-xs block">{item.member.name}</span>
-                    <span className="text-[10px] text-slate-500">{item.member.roleTitle}</span>
                   </div>
                 </div>
 
                 <div className="space-y-1 border-t border-slate-200/60 pt-2">
-                  <span className="text-[10px] font-bold text-slate-600 block">Kỹ năng đạt chứng chỉ / Lab xuất sắc:</span>
+                  <span className="text-[10px] font-bold text-slate-600 block">Minh chứng trong file SharePoint:</span>
                   {item.certList.length > 0 ? (
                     <ul className="space-y-1">
                       {item.certList.slice(0, 5).map((cert, cIdx) => (
@@ -524,7 +533,9 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
                       ))}
                     </ul>
                   ) : (
-                    <span className="text-[11px] text-slate-400 italic block">Chưa gắn liên kết chứng chỉ</span>
+                    <span className="text-[11px] text-slate-400 italic block">
+                      Chưa có dữ liệu minh chứng trong file SharePoint
+                    </span>
                   )}
                 </div>
               </div>

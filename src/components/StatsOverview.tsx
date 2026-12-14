@@ -1,9 +1,9 @@
 import React, { useMemo } from 'react';
 import { SkillItem, TeamMember } from '../types/skills';
-import { COMPETENCY_DEFINITIONS } from '../data/initialData';
-import { 
-  CheckCircle2, 
-  ShieldAlert, 
+import { computeMemberStats, getEvaluatedScore, normalizeRating } from '../utils/competencyUtils';
+import {
+  CheckCircle2,
+  ShieldAlert,
   GraduationCap,
   Target,
   ArrowRight
@@ -18,12 +18,9 @@ interface StatsOverviewProps {
 export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, onFilterClick }) => {
   const totalSkills = skills.length;
 
-  // Skills with at least one member at L2 (Đã biết và Lab thành công)
+  // Skills with at least one member explicitly rated L2+ in SharePoint
   const readySkills = skills.filter(s =>
-    members.some(m => {
-      const lvl = s.ratings[m.name] || 'L0';
-      return (COMPETENCY_DEFINITIONS[lvl]?.score || 0) >= 2;
-    })
+    members.some(m => (getEvaluatedScore(s.ratings?.[m.name]) ?? -1) >= 2)
   ).length;
 
   // Fully covered (has both SME and Backup)
@@ -35,29 +32,28 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
   const readyPercentage = totalSkills > 0 ? Math.round((readySkills / totalSkills) * 100) : 0;
   const coveragePercentage = totalSkills > 0 ? Math.round((fullyCovered / totalSkills) * 100) : 0;
 
-  // 1. Phân tích thành viên cần đào tạo thêm (Training & Lab Support)
+  // Factual per-member L1/evaluated breakdown from SharePoint cells (blank cells excluded from L0/L1/L2)
   const memberTrainingAnalysis = useMemo(() => {
     return members.map(m => {
-      let l0 = 0;
-      let l1 = 0;
-      let l2 = 0;
+      const stats = computeMemberStats(skills, m.name);
       let assignedUnderL2 = 0;
-      skills.forEach(s => {
-        const lvl = s.ratings[m.name] || 'L0';
-        if (lvl === 'L2') l2++;
-        else if (lvl === 'L1') l1++;
-        else l0++;
 
-        if ((s.owner === m.name || s.backup === m.name) && lvl !== 'L2') {
-          assignedUnderL2++;
+      skills.forEach(s => {
+        const lvl = normalizeRating(s.ratings?.[m.name]);
+        if ((s.owner === m.name || s.backup === m.name) && lvl) {
+          const score = getEvaluatedScore(lvl) ?? 0;
+          if (score < 2) assignedUnderL2++;
         }
       });
-      const needsTraining = l1 > 0 || assignedUnderL2 > 0;
+
+      const needsTraining = stats.l1Count > 0 || assignedUnderL2 > 0;
       return {
         member: m,
-        l0,
-        l1,
-        l2,
+        l0: stats.l0Count,
+        l1: stats.l1Count,
+        l2: stats.l2Count,
+        unrated: stats.unratedCount,
+        evaluated: stats.evaluatedCount,
         assignedUnderL2,
         needsTraining
       };
@@ -72,20 +68,18 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
     return memberTrainingAnalysis.reduce((acc, m) => acc + m.l1, 0);
   }, [memberTrainingAnalysis]);
 
-  // 2. Phân tích tỉ lệ bao phủ (Coverage) của 14 domain
+  // Domain coverage analysis strictly from SharePoint domains & evaluated cells
   const domainCoverageAnalysis = useMemo(() => {
     const domainMap: Record<string, { total: number; ready: number; withBackup: number }> = {};
     skills.forEach(s => {
-      const d = s.domain || 'General';
+      const d = (s.domain || '').trim();
+      if (!d) return;
       if (!domainMap[d]) {
         domainMap[d] = { total: 0, ready: 0, withBackup: 0 };
       }
       domainMap[d].total++;
-      
-      const isReady = members.some(m => {
-        const lvl = s.ratings[m.name] || 'L0';
-        return (COMPETENCY_DEFINITIONS[lvl]?.score || 0) >= 2;
-      });
+
+      const isReady = members.some(m => (getEvaluatedScore(s.ratings?.[m.name]) ?? -1) >= 2);
       if (isReady) domainMap[d].ready++;
 
       if (s.backup && (s.sme || s.owner)) {
@@ -105,13 +99,15 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
       };
     });
 
-    const avgCoverage = domains.length > 0 
-      ? Math.round(domains.reduce((sum, d) => sum + d.coveragePct, 0) / domains.length)
-      : 0;
+    const avgCoverage =
+      domains.length > 0
+        ? Math.round(domains.reduce((sum, d) => sum + d.coveragePct, 0) / domains.length)
+        : 0;
 
-    const avgBackupCoverage = domains.length > 0
-      ? Math.round(domains.reduce((sum, d) => sum + d.backupPct, 0) / domains.length)
-      : 0;
+    const avgBackupCoverage =
+      domains.length > 0
+        ? Math.round(domains.reduce((sum, d) => sum + d.backupPct, 0) / domains.length)
+        : 0;
 
     const sortedByCoverage = [...domains].sort((a, b) => b.coveragePct - a.coveragePct);
     const highest = sortedByCoverage[0];
@@ -127,12 +123,24 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
     };
   }, [skills, members]);
 
+  // Actual SharePoint evaluation coverage
+  const evaluationCoverage = useMemo(() => {
+    let evaluated = 0;
+    const totalCells = skills.length * members.length;
+    skills.forEach(s => {
+      members.forEach(m => {
+        if (normalizeRating(s.ratings?.[m.name])) evaluated++;
+      });
+    });
+    const pct = totalCells > 0 ? ((evaluated / totalCells) * 100).toFixed(1) : '0.0';
+    return { evaluated, totalCells, pct };
+  }, [skills, members]);
+
   return (
     <div className="space-y-4 mb-6 no-print">
-      {/* 1. Layout Dạng Grid 2x2: Bốn Chỉ Số Cốt Lõi */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Ô 1 (Hàng 1, Cột 1): Số Kỹ Năng Đạt Chuẩn L2 */}
-        <div 
+        {/* Card 1: Skills at L2 */}
+        <div
           onClick={() => onFilterClick && onFilterClick('ready')}
           className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-2xs hover:shadow-xs transition-all hover:border-emerald-300 cursor-pointer group flex flex-col justify-between"
         >
@@ -146,11 +154,11 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
                   <h4 className="text-sm font-bold text-slate-900 group-hover:text-emerald-700 transition-colors">
                     Số Kỹ Năng Đạt Chuẩn L2
                   </h4>
-                  <p className="text-xs text-slate-500">Đã biết và tự tay dựng bài Lab thực chiến thành công</p>
+                  <p className="text-xs text-slate-500">Có ít nhất 1 thành viên được đánh giá L2 trong SharePoint</p>
                 </div>
               </div>
               <span className="text-xs font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200/80 shadow-2xs">
-                {readyPercentage}% Hoàn Tất
+                {readyPercentage}% Kỹ Năng
               </span>
             </div>
 
@@ -163,10 +171,9 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
               </span>
             </div>
 
-            {/* Progress Bar */}
             <div className="mt-3.5">
               <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden border border-slate-200/60">
-                <div 
+                <div
                   className="bg-gradient-to-r from-emerald-500 to-teal-500 h-full rounded-full transition-all duration-500"
                   style={{ width: `${readyPercentage}%` }}
                 />
@@ -176,7 +183,7 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
 
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
             <span className="text-slate-500">
-              Có ít nhất 1 kỹ sư trong nhóm làm chủ độc lập
+              Độ phủ đánh giá thực tế: <strong className="text-slate-700 font-mono">{evaluationCoverage.evaluated}/{evaluationCoverage.totalCells}</strong> ô ({evaluationCoverage.pct}%)
             </span>
             <span className="font-semibold text-emerald-700 group-hover:underline inline-flex items-center gap-1">
               <span>Xem kỹ năng L2</span>
@@ -185,7 +192,7 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
           </div>
         </div>
 
-        {/* Ô 2 (Hàng 1, Cột 2): Số Thành Viên Cần Training Thêm */}
+        {/* Card 2: Members with L1 ratings */}
         <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-2xs hover:shadow-xs transition-all hover:border-amber-300 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-3 mb-2.5">
@@ -195,13 +202,13 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
                 </div>
                 <div>
                   <h4 className="text-sm font-bold text-slate-900">
-                    Số Thành Viên Cần Training Thêm
+                    Thành Viên Có Kỹ Năng Mức L1
                   </h4>
-                  <p className="text-xs text-slate-500">Kỹ sư có kỹ năng L1 (đang thực hành Lab) hoặc cần củng cố</p>
+                  <p className="text-xs text-slate-500">Thống kê số thành viên đang có đánh giá mức L1 trong file</p>
                 </div>
               </div>
               <span className="text-xs font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200/80 shadow-2xs">
-                {trainingNeededMembers.length} / {members.length} Kỹ Sư
+                {trainingNeededMembers.length} / {members.length} Thành Viên
               </span>
             </div>
 
@@ -210,15 +217,14 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
                 {trainingNeededMembers.length}
               </span>
               <span className="text-sm font-semibold text-slate-500">
-                kỹ sư đang có kỹ năng cần hỗ trợ bài Lab
+                thành viên có lượt đánh giá L1
               </span>
             </div>
 
-            {/* Member chips needing training */}
             <div className="mt-3 flex flex-wrap gap-1.5 max-h-12 overflow-y-auto">
               {trainingNeededMembers.length > 0 ? (
                 trainingNeededMembers.map(item => (
-                  <span 
+                  <span
                     key={item.member.id || item.member.name}
                     className="inline-flex items-center gap-1 text-[11px] font-semibold bg-amber-50/80 text-amber-900 border border-amber-200/60 px-2 py-0.5 rounded-md"
                   >
@@ -229,20 +235,22 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
                   </span>
                 ))
               ) : (
-                <span className="text-xs text-emerald-600 font-medium">Toàn bộ nhân sự đều đã vững chuẩn L2!</span>
+                <span className="text-xs text-slate-500 font-medium">
+                  Không có thành viên nào được đánh giá mức L1 trong file SharePoint.
+                </span>
               )}
             </div>
           </div>
 
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>Tổng cộng {totalL1Skills} lượt kỹ năng L1 cần hướng dẫn bài Lab</span>
+            <span>Tổng cộng {totalL1Skills} lượt đánh giá mức L1</span>
             <span className="font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200/50">
-              Đào tạo thực chiến
+              Dữ liệu SharePoint
             </span>
           </div>
         </div>
 
-        {/* Ô 3 (Hàng 2, Cột 1): Tỉ Lệ Bao Phủ (Coverage) Trung Bình Của 14 Domain */}
+        {/* Card 3: Domain L2 Coverage */}
         <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-2xs hover:shadow-xs transition-all hover:border-blue-300 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-3 mb-2.5">
@@ -252,9 +260,11 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
                 </div>
                 <div>
                   <h4 className="text-sm font-bold text-slate-900">
-                    Tỉ Lệ Bao Phủ (Coverage) Trung Bình Của 14 Domain
+                    Tỉ Lệ Bao Phủ (Coverage) Trung Bình Của {domainCoverageAnalysis.domainCount} Domain
                   </h4>
-                  <p className="text-xs text-slate-500">Mức độ sẵn sàng triển khai trên {domainCoverageAnalysis.domainCount} phân khúc hạ tầng</p>
+                  <p className="text-xs text-slate-500">
+                    Tỉ lệ kỹ năng có mức L2 trên {domainCoverageAnalysis.domainCount} phân khúc trong file
+                  </p>
                 </div>
               </div>
               <span className="text-xs font-bold text-blue-800 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200/80 shadow-2xs">
@@ -271,10 +281,9 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
               </span>
             </div>
 
-            {/* Progress Bar */}
             <div className="mt-3.5">
               <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden border border-slate-200/60">
-                <div 
+                <div
                   className="bg-gradient-to-r from-blue-500 to-indigo-600 h-full rounded-full transition-all duration-500"
                   style={{ width: `${domainCoverageAnalysis.avgCoverage}%` }}
                 />
@@ -284,16 +293,22 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
 
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
             <span className="truncate mr-2">
-              Cao nhất: <strong className="text-slate-800 font-semibold">{domainCoverageAnalysis.highest?.domain}</strong> ({domainCoverageAnalysis.highest?.coveragePct}%)
+              {domainCoverageAnalysis.highest ? (
+                <>
+                  Cao nhất: <strong className="text-slate-800 font-semibold">{domainCoverageAnalysis.highest.domain}</strong> ({domainCoverageAnalysis.highest.coveragePct}%)
+                </>
+              ) : (
+                'Chưa có dữ liệu Domain'
+              )}
             </span>
             <span className="font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200/50 shrink-0">
-              Dự phòng (Backup): {domainCoverageAnalysis.avgBackupCoverage}%
+              Backup: {domainCoverageAnalysis.avgBackupCoverage}%
             </span>
           </div>
         </div>
 
-        {/* Ô 4 (Hàng 2, Cột 2): Phân Bổ An Toàn & Cảnh Báo SPOF */}
-        <div 
+        {/* Card 4: SPOF & Role Coverage */}
+        <div
           onClick={() => onFilterClick && onFilterClick('spof')}
           className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-2xs hover:shadow-xs transition-all hover:border-rose-300 cursor-pointer group flex flex-col justify-between"
         >
@@ -305,13 +320,13 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
                 </div>
                 <div>
                   <h4 className="text-sm font-bold text-slate-900 group-hover:text-rose-700 transition-colors">
-                    Độ Phủ Dự Phòng & Rủi Ro SPOF
+                    Độ Phủ Vai Trò SME & Backup
                   </h4>
-                  <p className="text-xs text-slate-500">Kỹ năng có người thay thế khi có sự cố hạ tầng phát sinh</p>
+                  <p className="text-xs text-slate-500">Thống kê các cột Owner, Backup, SME từ file SharePoint</p>
                 </div>
               </div>
               <span className="text-xs font-bold text-rose-800 bg-rose-50 px-2.5 py-1 rounded-full border border-rose-200/80 shadow-2xs">
-                {spofCount} SPOF Rủi Ro
+                {spofCount} Thiếu Backup
               </span>
             </div>
 
@@ -320,14 +335,13 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
                 {fullyCovered}
               </span>
               <span className="text-sm font-semibold text-slate-500">
-                / {totalSkills} kỹ năng đủ cả SME & Backup
+                / {totalSkills} kỹ năng có cả SME & Backup
               </span>
             </div>
 
-            {/* Progress Bar */}
             <div className="mt-3.5">
               <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden border border-slate-200/60">
-                <div 
+                <div
                   className="bg-gradient-to-r from-emerald-500 via-amber-500 to-rose-500 h-full rounded-full transition-all duration-500"
                   style={{ width: `${coveragePercentage}%` }}
                 />
@@ -337,7 +351,7 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
 
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
             <span className="text-slate-500">
-              {spofCount} kỹ năng chỉ có 1 người (nguy cơ SPOF)
+              {spofCount} kỹ năng có Owner/SME nhưng trống Backup
             </span>
             <span className="font-semibold text-rose-700 group-hover:underline inline-flex items-center gap-1">
               <span>Lọc kỹ năng SPOF</span>
