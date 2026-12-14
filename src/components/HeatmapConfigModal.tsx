@@ -61,12 +61,20 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
     setTempConfig(DEFAULT_HEATMAP_CONFIG);
   };
 
-  // Preview mock styles based on tempConfig
-  const getMockStyle = (lvl: 'L0' | 'L1' | 'L2') => {
+  // Preview mock styles based on tempConfig (synchronized with SkillMatrixTable)
+  const getMockStyle = (lvl: CompetencyLevel) => {
     if (!tempConfig.enabled) {
+      const outline: Record<CompetencyLevel, string> = {
+        L0: 'bg-white text-rose-700 border border-rose-300 font-semibold',
+        L1: 'bg-white text-amber-800 border border-amber-400 font-bold',
+        L2: 'bg-white text-emerald-800 border border-emerald-400 font-bold',
+        L3: 'bg-white text-sky-800 border border-sky-400 font-bold',
+        L4: 'bg-white text-indigo-800 border border-indigo-400 font-bold',
+        L5: 'bg-white text-purple-800 border border-purple-400 font-bold'
+      };
       return {
         cell: 'bg-white',
-        btn: 'bg-white text-slate-700 border border-slate-300 font-semibold'
+        btn: outline[lvl]
       };
     }
 
@@ -75,10 +83,12 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
     if (theme === 'classic') {
       if (lvl === 'L0') {
         return {
-          cell: displayStyle === 'button_only' ? 'bg-white' : 'bg-slate-50/50',
+          cell: displayStyle === 'button_only' ? 'bg-white' : intensity === 'vivid' ? 'bg-rose-100/80' : 'bg-rose-50/70',
           btn: displayStyle === 'cell_only'
-            ? 'bg-transparent text-slate-500 border border-transparent font-medium'
-            : 'bg-gradient-to-b from-slate-50 to-slate-100/80 text-slate-500 border border-slate-200/80 font-medium'
+            ? 'bg-transparent text-rose-800 border border-transparent font-bold'
+            : intensity === 'vivid'
+            ? 'bg-gradient-to-b from-rose-100 to-rose-200 text-rose-950 border border-rose-400 font-bold shadow-xs'
+            : 'bg-gradient-to-b from-rose-50 to-rose-100 text-rose-900 border border-rose-300 font-semibold shadow-2xs'
         };
       }
       if (lvl === 'L1') {
@@ -86,95 +96,91 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
           cell: displayStyle === 'button_only'
             ? 'bg-white'
             : intensity === 'subtle'
-            ? 'bg-orange-50/30'
+            ? 'bg-amber-50/35'
             : intensity === 'vivid'
-            ? 'bg-gradient-to-b from-orange-100/70 to-amber-100/60'
-            : 'bg-gradient-to-b from-orange-50/50 to-amber-50/40',
+            ? 'bg-amber-100/80'
+            : 'bg-amber-50/75',
           btn: displayStyle === 'cell_only'
-            ? 'bg-transparent text-orange-900 border border-transparent font-semibold'
+            ? 'bg-transparent text-amber-900 border border-transparent font-bold'
             : intensity === 'subtle'
-            ? 'bg-orange-50/80 text-orange-900 border border-orange-200 font-semibold'
+            ? 'bg-amber-50 text-amber-900 border border-amber-300 font-semibold'
             : intensity === 'vivid'
-            ? 'bg-gradient-to-b from-orange-100 via-amber-200 to-orange-200 text-orange-950 border border-orange-400 font-bold shadow-xs'
-            : 'bg-gradient-to-b from-orange-50 via-orange-100/70 to-orange-100 text-orange-900 border border-orange-200 font-semibold shadow-2xs'
+            ? 'bg-gradient-to-b from-amber-100 to-amber-200 text-amber-950 border border-amber-400 font-black shadow-xs'
+            : 'bg-gradient-to-b from-amber-50 to-amber-100 text-amber-950 border border-amber-300 font-bold shadow-2xs'
         };
       }
-      // L2
       return {
         cell: displayStyle === 'button_only'
           ? 'bg-white'
           : intensity === 'subtle'
-          ? 'bg-emerald-50/30'
+          ? 'bg-emerald-50/35'
           : intensity === 'vivid'
-          ? 'bg-gradient-to-b from-emerald-100/70 to-green-100/60'
-          : 'bg-gradient-to-b from-emerald-50/60 to-green-50/50',
+          ? 'bg-emerald-100/85'
+          : 'bg-emerald-50/75',
         btn: displayStyle === 'cell_only'
-          ? 'bg-transparent text-emerald-900 border border-transparent font-bold'
+          ? 'bg-transparent text-emerald-900 border border-transparent font-black'
           : intensity === 'subtle'
           ? 'bg-emerald-50 text-emerald-900 border border-emerald-300 font-bold'
           : intensity === 'vivid'
-          ? 'bg-gradient-to-b from-emerald-100 via-green-200 to-emerald-200 text-emerald-950 border border-emerald-400 font-black shadow-xs ring-1 ring-emerald-400'
-          : 'bg-gradient-to-b from-emerald-50 via-emerald-100/80 to-emerald-100 text-emerald-900 border border-emerald-300 font-bold shadow-2xs ring-1 ring-emerald-300/40'
+          ? 'bg-gradient-to-b from-emerald-100 to-emerald-200 text-emerald-950 border border-emerald-500 font-black shadow-xs ring-1 ring-emerald-400'
+          : 'bg-gradient-to-b from-emerald-50 to-emerald-100 text-emerald-950 border border-emerald-400 font-bold shadow-2xs ring-1 ring-emerald-300/40'
       };
     }
 
     if (theme === 'modern') {
       if (lvl === 'L0') {
         return {
-          cell: displayStyle === 'button_only' ? 'bg-white' : 'bg-slate-50/40',
-          btn: displayStyle === 'cell_only' ? 'text-slate-500 font-medium' : 'bg-slate-100/80 text-slate-500 border border-slate-200 font-medium'
+          cell: displayStyle === 'button_only' ? 'bg-white' : 'bg-slate-100/75',
+          btn: displayStyle === 'cell_only' ? 'text-slate-700 font-bold' : 'bg-slate-200 text-slate-800 border border-slate-300 font-semibold'
         };
       }
       if (lvl === 'L1') {
         return {
-          cell: displayStyle === 'button_only' ? 'bg-white' : 'bg-sky-50/50',
-          btn: displayStyle === 'cell_only' ? 'text-sky-900 font-semibold' : 'bg-gradient-to-b from-sky-50 to-blue-100 text-sky-900 border border-sky-300 font-semibold'
+          cell: displayStyle === 'button_only' ? 'bg-white' : 'bg-sky-50/75',
+          btn: displayStyle === 'cell_only' ? 'text-sky-900 font-bold' : 'bg-gradient-to-b from-sky-100 to-blue-100 text-sky-950 border border-sky-300 font-bold'
         };
       }
-      // L2
       return {
-        cell: displayStyle === 'button_only' ? 'bg-white' : 'bg-teal-50/60',
-        btn: displayStyle === 'cell_only' ? 'text-teal-900 font-bold' : 'bg-gradient-to-b from-teal-50 to-emerald-100 text-teal-900 border border-teal-300 font-bold ring-1 ring-teal-300/40'
+        cell: displayStyle === 'button_only' ? 'bg-white' : 'bg-teal-50/75',
+        btn: displayStyle === 'cell_only' ? 'text-teal-900 font-black' : 'bg-gradient-to-b from-teal-100 to-emerald-100 text-teal-950 border border-teal-400 font-bold ring-1 ring-teal-300/40'
       };
     }
 
     if (theme === 'risk') {
       if (lvl === 'L0') {
         return {
-          cell: displayStyle === 'button_only' ? 'bg-white' : 'bg-rose-50/50',
-          btn: displayStyle === 'cell_only' ? 'text-rose-900 font-bold' : 'bg-gradient-to-b from-rose-50 to-rose-100 text-rose-900 border border-rose-300 font-bold'
+          cell: displayStyle === 'button_only' ? 'bg-white' : 'bg-rose-100/65',
+          btn: displayStyle === 'cell_only' ? 'text-rose-900 font-bold' : 'bg-gradient-to-b from-rose-100 to-rose-200 text-rose-950 border border-rose-400 font-bold'
         };
       }
       if (lvl === 'L1') {
         return {
-          cell: displayStyle === 'button_only' ? 'bg-white' : 'bg-amber-50/50',
-          btn: displayStyle === 'cell_only' ? 'text-amber-900 font-semibold' : 'bg-gradient-to-b from-amber-50 to-amber-100 text-amber-900 border border-amber-300 font-semibold'
+          cell: displayStyle === 'button_only' ? 'bg-white' : 'bg-amber-100/60',
+          btn: displayStyle === 'cell_only' ? 'text-amber-900 font-bold' : 'bg-gradient-to-b from-amber-100 to-amber-200 text-amber-950 border border-amber-400 font-bold'
         };
       }
-      // L2
       return {
-        cell: displayStyle === 'button_only' ? 'bg-white' : 'bg-emerald-50/50',
-        btn: displayStyle === 'cell_only' ? 'text-emerald-900 font-bold' : 'bg-gradient-to-b from-emerald-50 to-emerald-100 text-emerald-900 border border-emerald-300 font-bold ring-1 ring-emerald-300/40'
+        cell: displayStyle === 'button_only' ? 'bg-white' : 'bg-emerald-100/60',
+        btn: displayStyle === 'cell_only' ? 'text-emerald-900 font-black' : 'bg-gradient-to-b from-emerald-100 to-emerald-200 text-emerald-950 border border-emerald-400 font-bold ring-1 ring-emerald-300/40'
       };
     }
 
     // High Contrast
     if (lvl === 'L0') {
       return {
-        cell: 'bg-slate-100/90',
-        btn: 'bg-slate-200 text-slate-800 border-2 border-slate-400 font-bold'
+        cell: 'bg-rose-100/90',
+        btn: 'bg-rose-500 text-white border-2 border-rose-700 font-black'
       };
     }
     if (lvl === 'L1') {
       return {
-        cell: 'bg-amber-100/80',
-        btn: 'bg-amber-300 text-amber-950 border-2 border-amber-500 font-black'
+        cell: 'bg-amber-100/90',
+        btn: 'bg-amber-400 text-amber-950 border-2 border-amber-600 font-black'
       };
     }
-    // L2
     return {
       cell: 'bg-emerald-100/90',
-      btn: 'bg-emerald-400 text-emerald-950 border-2 border-emerald-600 font-black'
+      btn: 'bg-emerald-500 text-white border-2 border-emerald-700 font-black'
     };
   };
 
@@ -296,12 +302,12 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
                       )}
                     </div>
                     <span className="text-[11px] text-slate-500 block mb-2">
-                      L0 Xám nhạt · L1 Cam dịu · L2 Xanh lục bảo
+                      L0 Hồng san hô · L1 Vàng cam · L2 Xanh lục bảo
                     </span>
                     <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 border border-slate-200">L0</span>
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-orange-100 text-orange-900 border border-orange-200 font-semibold">L1</span>
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold">L2</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] bg-rose-100 text-rose-900 border border-rose-300 font-semibold">L0</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] bg-amber-100 text-amber-950 border border-amber-300 font-bold">L1</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-100 text-emerald-950 border border-emerald-400 font-bold">L2</span>
                     </div>
                   </div>
 
@@ -326,9 +332,9 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
                       L0 Slate · L1 Xanh lam Sky · L2 Xanh lam Teal
                     </span>
                     <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 border border-slate-200">L0</span>
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-sky-100 text-sky-900 border border-sky-300 font-semibold">L1</span>
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-teal-100 text-teal-900 border border-teal-300 font-bold">L2</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] bg-slate-200 text-slate-800 border border-slate-300 font-semibold">L0</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] bg-sky-100 text-sky-950 border border-sky-300 font-bold">L1</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] bg-teal-100 text-teal-950 border border-teal-400 font-bold">L2</span>
                     </div>
                   </div>
 
@@ -353,9 +359,9 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
                       L0 Hồng cảnh báo · L1 Vàng chú ý · L2 Xanh an toàn
                     </span>
                     <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-rose-100 text-rose-900 border border-rose-300 font-bold">L0</span>
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-semibold">L1</span>
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold">L2</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] bg-rose-200 text-rose-950 border border-rose-400 font-bold">L0</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] bg-amber-200 text-amber-950 border border-amber-400 font-bold">L1</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-200 text-emerald-950 border border-emerald-400 font-bold">L2</span>
                     </div>
                   </div>
 
@@ -380,9 +386,9 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
                       Viền đậm nét, màu khối rõ ràng cho người mắt kém
                     </span>
                     <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-slate-200 text-slate-900 border-2 border-slate-400 font-bold">L0</span>
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-amber-300 text-amber-950 border-2 border-amber-500 font-black">L1</span>
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-400 text-emerald-950 border-2 border-emerald-600 font-black">L2</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] bg-rose-500 text-white border-2 border-rose-700 font-black">L0</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] bg-amber-400 text-amber-950 border-2 border-amber-600 font-black">L1</span>
+                      <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-500 text-white border-2 border-emerald-700 font-black">L2</span>
                     </div>
                   </div>
                 </div>
@@ -472,7 +478,7 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
               <div className="space-y-3 text-xs">
                 <div>
                   <label className="block font-bold text-slate-800 mb-1 flex items-center gap-1.5">
-                    <span className="w-5 h-5 rounded text-[10px] bg-slate-100 text-slate-700 border flex items-center justify-center font-bold">L0</span>
+                    <span className="w-5 h-5 rounded text-[10px] bg-rose-100 text-rose-900 border border-rose-300 flex items-center justify-center font-bold">L0</span>
                     <span>Tên hiển thị Cấp độ L0:</span>
                   </label>
                   <input
@@ -489,7 +495,7 @@ export const HeatmapConfigModal: React.FC<HeatmapConfigModalProps> = ({
 
                 <div>
                   <label className="block font-bold text-slate-800 mb-1 flex items-center gap-1.5">
-                    <span className="w-5 h-5 rounded text-[10px] bg-orange-100 text-orange-900 border border-orange-200 flex items-center justify-center font-bold">L1</span>
+                    <span className="w-5 h-5 rounded text-[10px] bg-amber-100 text-amber-950 border border-amber-300 flex items-center justify-center font-bold">L1</span>
                     <span>Tên hiển thị Cấp độ L1:</span>
                   </label>
                   <input

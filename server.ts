@@ -161,7 +161,7 @@ app.get('/api/download-excel', (req: Request, res: Response) => {
   }
 });
 
-// 3. POST /api/manual-sync (one-way pull sync from SharePoint or uploaded Excel file to Web)
+// 3. POST /api/manual-sync (one-way pull sync from pre-configured SharePoint source to Web)
 app.post('/api/manual-sync', async (req: Request, res: Response) => {
   const { force = true, url, fileBase64 } = req.body || {};
   try {
@@ -175,14 +175,18 @@ app.post('/api/manual-sync', async (req: Request, res: Response) => {
 
     const args = ['scripts/sync_sharepoint.py'];
     if (force) args.push('--force');
+    const configuredUrl =
+      (typeof url === 'string' && url.trim()) ||
+      (process.env.SHAREPOINT_EXCEL_URL && process.env.SHAREPOINT_EXCEL_URL.trim()) ||
+      '';
+
     if (localFilePath) {
       args.push('--file', localFilePath);
-    } else if (typeof url === 'string' && url.trim()) {
-      const trimmedUrl = url.trim();
-      if (!/^https?:\/\//i.test(trimmedUrl)) {
+    } else if (configuredUrl) {
+      if (!/^https?:\/\//i.test(configuredUrl)) {
         return res.status(400).json({ success: false, error: 'Đường dẫn SharePoint phải bắt đầu bằng http:// hoặc https://' });
       }
-      args.push(trimmedUrl);
+      args.push(configuredUrl);
     }
     const { stdout, stderr } = await execFileAsync('python3', args);
 

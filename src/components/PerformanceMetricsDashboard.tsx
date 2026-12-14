@@ -172,17 +172,17 @@ export const PerformanceMetricsDashboard: React.FC<PerformanceMetricsDashboardPr
               <span>{data.pctL2}% ({data.countL2} lượt)</span>
             </div>
 
-            <div className="flex items-center justify-between text-orange-400 font-semibold">
+            <div className="flex items-center justify-between text-amber-400 font-semibold">
               <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-orange-400" />
+                <span className="w-2 h-2 rounded-full bg-amber-400" />
                 L1 ({defMap.L1.name}):
               </span>
               <span>{data.pctL1}% ({data.countL1} lượt)</span>
             </div>
 
-            <div className="flex items-center justify-between text-slate-400 font-medium">
+            <div className="flex items-center justify-between text-rose-400 font-semibold">
               <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-slate-500" />
+                <span className="w-2 h-2 rounded-full bg-rose-400" />
                 L0 ({defMap.L0.name}):
               </span>
               <span>{data.pctL0}% ({data.countL0} lượt)</span>
@@ -307,19 +307,19 @@ export const PerformanceMetricsDashboard: React.FC<PerformanceMetricsDashboardPr
             </span>
           </div>
 
-          <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
-            <span className="text-[11px] font-semibold text-slate-500 block">
+          <div className="p-3 bg-amber-50/40 rounded-xl border border-amber-200/80">
+            <span className="text-[11px] font-semibold text-amber-900 block">
               Tỷ Lệ Mức L1
             </span>
             <div className="flex items-baseline gap-1.5 mt-1">
-              <span className="text-2xl font-black text-orange-600 tabular-nums">
+              <span className="text-2xl font-black text-amber-600 tabular-nums">
                 {globalKPIs.globalL1Pct}%
               </span>
-              <span className="text-[10px] text-slate-400 font-bold">
+              <span className="text-[10px] text-slate-500 font-bold">
                 ({globalKPIs.totalL1} lượt)
               </span>
             </div>
-            <span className="text-[10px] text-slate-400 block mt-0.5">
+            <span className="text-[10px] text-amber-800/80 block mt-0.5">
               {defMap.L1.name}
             </span>
           </div>
@@ -353,7 +353,7 @@ export const PerformanceMetricsDashboard: React.FC<PerformanceMetricsDashboardPr
                 / {globalKPIs.totalDomains} Domains
               </span>
             </div>
-            <span className="text-[10px] text-emerald-600 font-semibold block mt-0.5">
+            <span className="text-[10px] text-rose-600 font-semibold block mt-0.5">
               L0: {globalKPIs.totalL0} lượt ({globalKPIs.globalL0Pct}%)
             </span>
           </div>
@@ -373,12 +373,12 @@ export const PerformanceMetricsDashboard: React.FC<PerformanceMetricsDashboardPr
               </div>
 
               <div className="flex items-center gap-3 text-[11px] font-semibold">
-                <span className="flex items-center gap-1 text-slate-500">
-                  <span className="w-2.5 h-2.5 rounded bg-slate-400" />
+                <span className="flex items-center gap-1 text-rose-700">
+                  <span className="w-2.5 h-2.5 rounded bg-rose-500" />
                   L0 ({defMap.L0.name})
                 </span>
-                <span className="flex items-center gap-1 text-orange-600">
-                  <span className="w-2.5 h-2.5 rounded bg-orange-500" />
+                <span className="flex items-center gap-1 text-amber-700">
+                  <span className="w-2.5 h-2.5 rounded bg-amber-500" />
                   L1 ({defMap.L1.name})
                 </span>
                 <span className="flex items-center gap-1 text-emerald-700">
@@ -432,25 +432,25 @@ export const PerformanceMetricsDashboard: React.FC<PerformanceMetricsDashboardPr
 
                   {displayMode === 'percentage' ? (
                     <>
-                      <Bar dataKey="pctL2" name={`L2 · ${defMap.L2.name}`} stackId="a" fill="#059669" />
-                      <Bar dataKey="pctL1" name={`L1 · ${defMap.L1.name}`} stackId="a" fill="#F97316" />
+                      <Bar dataKey="pctL2" name={`L2 · ${defMap.L2.name}`} stackId="a" fill="#10B981" />
+                      <Bar dataKey="pctL1" name={`L1 · ${defMap.L1.name}`} stackId="a" fill="#F59E0B" />
                       <Bar
                         dataKey="pctL0"
                         name={`L0 · ${defMap.L0.name}`}
                         stackId="a"
-                        fill="#94A3B8"
+                        fill="#F43F5E"
                         radius={[0, 4, 4, 0]}
                       />
                     </>
                   ) : (
                     <>
-                      <Bar dataKey="countL2" name={`L2 · ${defMap.L2.name}`} stackId="a" fill="#059669" />
-                      <Bar dataKey="countL1" name={`L1 · ${defMap.L1.name}`} stackId="a" fill="#F97316" />
+                      <Bar dataKey="countL2" name={`L2 · ${defMap.L2.name}`} stackId="a" fill="#10B981" />
+                      <Bar dataKey="countL1" name={`L1 · ${defMap.L1.name}`} stackId="a" fill="#F59E0B" />
                       <Bar
                         dataKey="countL0"
                         name={`L0 · ${defMap.L0.name}`}
                         stackId="a"
-                        fill="#94A3B8"
+                        fill="#F43F5E"
                         radius={[0, 4, 4, 0]}
                       />
                     </>
@@ -564,8 +564,12 @@ export const PerformanceMetricsDashboard: React.FC<PerformanceMetricsDashboardPr
                             style={{ width: `${item.pctL2}%` }}
                           />
                           <div
-                            className="bg-orange-400 h-full transition-all"
+                            className="bg-amber-400 h-full transition-all"
                             style={{ width: `${item.pctL1}%` }}
+                          />
+                          <div
+                            className="bg-rose-500 h-full transition-all"
+                            style={{ width: `${item.pctL0}%` }}
                           />
                         </div>
                         <div className="flex items-center justify-between text-[10px] text-slate-500 font-medium">

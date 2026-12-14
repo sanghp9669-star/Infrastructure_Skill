@@ -346,8 +346,8 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
                 <span className="text-amber-800">L1: {defMap.L1.name}</span>
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-3 h-3 bg-slate-200 rounded-sm border border-slate-300 inline-block" />
-                <span className="text-slate-600">L0: {defMap.L0.name}</span>
+                <span className="w-3 h-3 bg-rose-400 rounded-sm border border-rose-500 inline-block" />
+                <span className="text-rose-800">L0: {defMap.L0.name}</span>
               </span>
               <span className="flex items-center gap-1">
                 <span className="w-3 h-3 bg-white rounded-sm border border-dashed border-slate-300 inline-block" />
@@ -387,12 +387,18 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
                     {members.map(m => {
                       const lvl = normalizeRating(s.ratings?.[m.name]);
                       const cellBg =
-                        lvl === 'L2'
-                          ? 'bg-emerald-500 text-white font-black'
+                        lvl === 'L5'
+                          ? 'bg-purple-600 text-white border border-purple-700 font-black'
+                          : lvl === 'L4'
+                          ? 'bg-indigo-600 text-white border border-indigo-700 font-black'
+                          : lvl === 'L3'
+                          ? 'bg-sky-500 text-white border border-sky-600 font-black'
+                          : lvl === 'L2'
+                          ? 'bg-emerald-500 text-white border border-emerald-600 font-black'
                           : lvl === 'L1'
-                          ? 'bg-amber-300 text-amber-950 font-bold'
+                          ? 'bg-amber-300 text-amber-950 border border-amber-400 font-bold'
                           : lvl === 'L0'
-                          ? 'bg-slate-200 text-slate-600 font-semibold'
+                          ? 'bg-rose-100 text-rose-900 border border-rose-300 font-bold'
                           : 'bg-white text-slate-400 border border-dashed border-slate-200 font-normal';
 
                       return (

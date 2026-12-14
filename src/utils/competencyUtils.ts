@@ -6,44 +6,120 @@ import {
   TeamMember
 } from '../types/skills';
 
-const LEVEL_STYLES: Record<CompetencyLevel, { bgClass: string; textClass: string; borderClass: string; score: number }> = {
+export interface LevelVisualMeta {
+  bgClass: string;
+  textClass: string;
+  borderClass: string;
+  cardClass: string;
+  dotClass: string;
+  barClass: string;
+  hex: string;
+  score: number;
+}
+
+const LEVEL_STYLES: Record<CompetencyLevel, LevelVisualMeta> = {
   L0: {
-    bgClass: 'bg-slate-100/80',
-    textClass: 'text-slate-600',
-    borderClass: 'border-slate-200/80',
+    bgClass: 'bg-rose-100',
+    textClass: 'text-rose-900',
+    borderClass: 'border-rose-300',
+    cardClass: 'bg-rose-50/45 border-rose-200/90',
+    dotClass: 'bg-rose-500',
+    barClass: 'bg-rose-500',
+    hex: '#F43F5E',
     score: 0
   },
   L1: {
-    bgClass: 'bg-orange-100/90',
-    textClass: 'text-orange-900',
-    borderClass: 'border-orange-200/90',
+    bgClass: 'bg-amber-100',
+    textClass: 'text-amber-950',
+    borderClass: 'border-amber-300',
+    cardClass: 'bg-amber-50/50 border-amber-200/90',
+    dotClass: 'bg-amber-500',
+    barClass: 'bg-amber-400',
+    hex: '#F59E0B',
     score: 1
   },
   L2: {
-    bgClass: 'bg-emerald-100/90',
-    textClass: 'text-emerald-900',
-    borderClass: 'border-emerald-300/80',
+    bgClass: 'bg-emerald-100',
+    textClass: 'text-emerald-950',
+    borderClass: 'border-emerald-400',
+    cardClass: 'bg-emerald-50/50 border-emerald-200/90',
+    dotClass: 'bg-emerald-600',
+    barClass: 'bg-emerald-500',
+    hex: '#10B981',
     score: 2
   },
   L3: {
-    bgClass: 'bg-emerald-100/90',
-    textClass: 'text-emerald-900',
-    borderClass: 'border-emerald-300/80',
+    bgClass: 'bg-sky-100',
+    textClass: 'text-sky-950',
+    borderClass: 'border-sky-400',
+    cardClass: 'bg-sky-50/50 border-sky-200/90',
+    dotClass: 'bg-sky-600',
+    barClass: 'bg-sky-500',
+    hex: '#0EA5E9',
     score: 3
   },
   L4: {
-    bgClass: 'bg-emerald-100/90',
-    textClass: 'text-emerald-900',
-    borderClass: 'border-emerald-300/80',
+    bgClass: 'bg-indigo-100',
+    textClass: 'text-indigo-950',
+    borderClass: 'border-indigo-400',
+    cardClass: 'bg-indigo-50/50 border-indigo-200/90',
+    dotClass: 'bg-indigo-600',
+    barClass: 'bg-indigo-500',
+    hex: '#6366F1',
     score: 4
   },
   L5: {
-    bgClass: 'bg-emerald-100/90',
-    textClass: 'text-emerald-900',
-    borderClass: 'border-emerald-300/80',
+    bgClass: 'bg-purple-100',
+    textClass: 'text-purple-950',
+    borderClass: 'border-purple-400',
+    cardClass: 'bg-purple-50/50 border-purple-200/90',
+    dotClass: 'bg-purple-600',
+    barClass: 'bg-purple-500',
+    hex: '#9333EA',
     score: 5
   }
 };
+
+export const UNRATED_STYLE = {
+  bgClass: 'bg-white',
+  textClass: 'text-slate-400',
+  borderClass: 'border-dashed border-slate-300',
+  cardClass: 'bg-slate-50/40 border-dashed border-slate-200',
+  dotClass: 'bg-slate-300',
+  barClass: 'bg-slate-200'
+};
+
+export function getLevelVisualMeta(level?: string | null): LevelVisualMeta | null {
+  const norm = normalizeRating(level);
+  if (!norm) return null;
+  return LEVEL_STYLES[norm] || null;
+}
+
+export function getActiveCompetencyLevels(
+  sharepointDefs?: SharePointCompetencyDef[],
+  skills?: SkillItem[]
+): CompetencyLevel[] {
+  const ordered: CompetencyLevel[] = ['L0', 'L1', 'L2', 'L3', 'L4', 'L5'];
+  const present = new Set<CompetencyLevel>(['L0', 'L1', 'L2']);
+
+  if (Array.isArray(sharepointDefs)) {
+    sharepointDefs.forEach(d => {
+      const lvl = normalizeRating(d.level);
+      if (lvl) present.add(lvl);
+    });
+  }
+
+  if (Array.isArray(skills)) {
+    skills.forEach(s => {
+      Object.values(s.ratings || {}).forEach(val => {
+        const lvl = normalizeRating(val);
+        if (lvl) present.add(lvl);
+      });
+    });
+  }
+
+  return ordered.filter(l => present.has(l));
+}
 
 /**
  * Checks whether a SharePoint rating cell contains an explicit evaluated level (not blank).
@@ -78,13 +154,23 @@ export function getEvaluatedScore(level?: string | null): number | null {
 export function buildCompetencyDefMap(
   sharepointDefs?: SharePointCompetencyDef[]
 ): Record<CompetencyLevel, CompetencyDef> {
+  const makeEntry = (lvl: CompetencyLevel): CompetencyDef => ({
+    level: lvl,
+    name: lvl,
+    description: '',
+    score: LEVEL_STYLES[lvl].score,
+    bgClass: LEVEL_STYLES[lvl].bgClass,
+    textClass: LEVEL_STYLES[lvl].textClass,
+    borderClass: LEVEL_STYLES[lvl].borderClass
+  });
+
   const base: Record<CompetencyLevel, CompetencyDef> = {
-    L0: { level: 'L0', name: 'L0', description: '', ...LEVEL_STYLES.L0 },
-    L1: { level: 'L1', name: 'L1', description: '', ...LEVEL_STYLES.L1 },
-    L2: { level: 'L2', name: 'L2', description: '', ...LEVEL_STYLES.L2 },
-    L3: { level: 'L3', name: 'L3', description: '', ...LEVEL_STYLES.L3 },
-    L4: { level: 'L4', name: 'L4', description: '', ...LEVEL_STYLES.L4 },
-    L5: { level: 'L5', name: 'L5', description: '', ...LEVEL_STYLES.L5 }
+    L0: makeEntry('L0'),
+    L1: makeEntry('L1'),
+    L2: makeEntry('L2'),
+    L3: makeEntry('L3'),
+    L4: makeEntry('L4'),
+    L5: makeEntry('L5')
   };
 
   if (Array.isArray(sharepointDefs)) {

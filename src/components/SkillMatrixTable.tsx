@@ -10,6 +10,7 @@ import {
 import {
   buildCompetencyDefMap,
   computeSkillStats,
+  getActiveCompetencyLevels,
   getEvaluatedScore,
   normalizeRating
 } from '../utils/competencyUtils';
@@ -18,7 +19,6 @@ import {
   ChevronDown,
   ChevronRight,
   ArrowDownUp,
-  Zap,
   BookOpen,
   Flame,
   Sliders,
@@ -28,8 +28,9 @@ import {
 } from 'lucide-react';
 
 /**
- * Dynamic Heatmap visual encoding for Skill Matrix ratings (L0 - L2) supporting
+ * Dynamic Heatmap visual encoding for Skill Matrix ratings (L0 - L5) supporting
  * customizable themes (classic, modern, risk, high_contrast), intensity, and display style.
+ * Guarantees each level has a distinct color even when cell-fill heatmap is toggled off.
  */
 export const getHeatmapStyle = (
   level: CompetencyLevel | string,
@@ -39,136 +40,214 @@ export const getHeatmapStyle = (
     ? { ...DEFAULT_HEATMAP_CONFIG, enabled: configInput }
     : configInput || DEFAULT_HEATMAP_CONFIG;
 
+  const normLevel = normalizeRating(level) || 'L0';
+
   if (!config.enabled) {
+    const cleanOutline: Record<CompetencyLevel, string> = {
+      L0: 'bg-white text-rose-700 border border-rose-300 font-semibold',
+      L1: 'bg-white text-amber-800 border border-amber-400 font-bold',
+      L2: 'bg-white text-emerald-800 border border-emerald-400 font-bold',
+      L3: 'bg-white text-sky-800 border border-sky-400 font-bold',
+      L4: 'bg-white text-indigo-800 border border-indigo-400 font-bold',
+      L5: 'bg-white text-purple-800 border border-purple-400 font-bold'
+    };
     return {
       cellBg: 'bg-white',
-      buttonClass: 'bg-white text-slate-700 border border-slate-300 font-semibold'
+      buttonClass: cleanOutline[normLevel]
     };
   }
 
   const { theme = 'classic', intensity = 'medium', displayStyle = 'both' } = config;
 
   if (theme === 'classic') {
-    switch (level) {
-      case 'L0':
-        return {
-          cellBg: 'bg-transparent group-hover:bg-slate-50/70',
-          buttonClass: displayStyle === 'cell_only'
-            ? 'text-slate-500 font-medium'
-            : 'bg-gradient-to-b from-slate-50 to-slate-100/80 text-slate-500 border border-slate-200/80 font-medium shadow-2xs'
-        };
-      case 'L1': {
-        const cell = displayStyle === 'button_only'
-          ? 'bg-transparent group-hover:bg-slate-50/70'
-          : intensity === 'subtle'
-          ? 'bg-gradient-to-b from-orange-50/25 to-amber-50/20 group-hover:from-orange-100/40 group-hover:to-amber-100/30'
-          : intensity === 'vivid'
-          ? 'bg-gradient-to-b from-orange-100/60 to-amber-100/50 group-hover:from-orange-200/60 group-hover:to-amber-200/50'
-          : 'bg-gradient-to-b from-orange-50/45 to-amber-50/35 group-hover:from-orange-100/50 group-hover:to-amber-100/40';
-
-        const btn = displayStyle === 'cell_only'
-          ? 'text-orange-950 font-bold'
-          : intensity === 'subtle'
-          ? 'bg-orange-50/80 text-orange-900 border border-orange-200/80 font-semibold shadow-2xs'
-          : intensity === 'vivid'
-          ? 'bg-gradient-to-b from-orange-100 via-amber-200 to-orange-200 text-orange-950 border border-orange-400 font-bold shadow-xs'
-          : 'bg-gradient-to-b from-orange-50 via-orange-100/70 to-orange-100 text-orange-900 border border-orange-200 font-semibold shadow-2xs';
-
-        return { cellBg: cell, buttonClass: btn };
+    const classicPalettes: Record<CompetencyLevel, {
+      cellSubtle: string; cellMed: string; cellVivid: string;
+      textOnly: string; btnSubtle: string; btnMed: string; btnVivid: string;
+    }> = {
+      L0: {
+        cellSubtle: 'bg-rose-50/35 group-hover:bg-rose-50/60',
+        cellMed: 'bg-rose-50/70 group-hover:bg-rose-100/60',
+        cellVivid: 'bg-rose-100/80 group-hover:bg-rose-200/60',
+        textOnly: 'text-rose-800 font-bold',
+        btnSubtle: 'bg-rose-50 text-rose-800 border border-rose-200 font-semibold shadow-2xs',
+        btnMed: 'bg-gradient-to-b from-rose-50 to-rose-100 text-rose-900 border border-rose-300 font-semibold shadow-2xs',
+        btnVivid: 'bg-gradient-to-b from-rose-100 to-rose-200 text-rose-950 border border-rose-400 font-bold shadow-xs'
+      },
+      L1: {
+        cellSubtle: 'bg-amber-50/35 group-hover:bg-amber-50/60',
+        cellMed: 'bg-amber-50/75 group-hover:bg-amber-100/60',
+        cellVivid: 'bg-amber-100/80 group-hover:bg-amber-200/60',
+        textOnly: 'text-amber-900 font-bold',
+        btnSubtle: 'bg-amber-50 text-amber-900 border border-amber-300 font-semibold shadow-2xs',
+        btnMed: 'bg-gradient-to-b from-amber-50 to-amber-100 text-amber-950 border border-amber-300 font-bold shadow-2xs',
+        btnVivid: 'bg-gradient-to-b from-amber-100 to-amber-200 text-amber-950 border border-amber-400 font-black shadow-xs'
+      },
+      L2: {
+        cellSubtle: 'bg-emerald-50/35 group-hover:bg-emerald-50/60',
+        cellMed: 'bg-emerald-50/75 group-hover:bg-emerald-100/60',
+        cellVivid: 'bg-emerald-100/85 group-hover:bg-emerald-200/65',
+        textOnly: 'text-emerald-900 font-black',
+        btnSubtle: 'bg-emerald-50 text-emerald-900 border border-emerald-300 font-bold shadow-2xs',
+        btnMed: 'bg-gradient-to-b from-emerald-50 to-emerald-100 text-emerald-950 border border-emerald-400 font-bold shadow-2xs ring-1 ring-emerald-300/40',
+        btnVivid: 'bg-gradient-to-b from-emerald-100 to-emerald-200 text-emerald-950 border border-emerald-500 font-black shadow-xs ring-1 ring-emerald-400'
+      },
+      L3: {
+        cellSubtle: 'bg-sky-50/35 group-hover:bg-sky-50/60',
+        cellMed: 'bg-sky-50/75 group-hover:bg-sky-100/60',
+        cellVivid: 'bg-sky-100/85 group-hover:bg-sky-200/65',
+        textOnly: 'text-sky-900 font-black',
+        btnSubtle: 'bg-sky-50 text-sky-900 border border-sky-300 font-bold shadow-2xs',
+        btnMed: 'bg-gradient-to-b from-sky-50 to-sky-100 text-sky-950 border border-sky-400 font-bold shadow-2xs ring-1 ring-sky-300/40',
+        btnVivid: 'bg-gradient-to-b from-sky-100 to-sky-200 text-sky-950 border border-sky-500 font-black shadow-xs ring-1 ring-sky-400'
+      },
+      L4: {
+        cellSubtle: 'bg-indigo-50/35 group-hover:bg-indigo-50/60',
+        cellMed: 'bg-indigo-50/75 group-hover:bg-indigo-100/60',
+        cellVivid: 'bg-indigo-100/85 group-hover:bg-indigo-200/65',
+        textOnly: 'text-indigo-900 font-black',
+        btnSubtle: 'bg-indigo-50 text-indigo-900 border border-indigo-300 font-bold shadow-2xs',
+        btnMed: 'bg-gradient-to-b from-indigo-50 to-indigo-100 text-indigo-950 border border-indigo-400 font-bold shadow-2xs ring-1 ring-indigo-300/40',
+        btnVivid: 'bg-gradient-to-b from-indigo-100 to-indigo-200 text-indigo-950 border border-indigo-500 font-black shadow-xs ring-1 ring-indigo-400'
+      },
+      L5: {
+        cellSubtle: 'bg-purple-50/35 group-hover:bg-purple-50/60',
+        cellMed: 'bg-purple-50/75 group-hover:bg-purple-100/60',
+        cellVivid: 'bg-purple-100/85 group-hover:bg-purple-200/65',
+        textOnly: 'text-purple-900 font-black',
+        btnSubtle: 'bg-purple-50 text-purple-900 border border-purple-300 font-bold shadow-2xs',
+        btnMed: 'bg-gradient-to-b from-purple-50 to-purple-100 text-purple-950 border border-purple-400 font-bold shadow-2xs ring-1 ring-purple-300/40',
+        btnVivid: 'bg-gradient-to-b from-purple-100 to-purple-200 text-purple-950 border border-purple-500 font-black shadow-xs ring-1 ring-purple-400'
       }
-      case 'L2':
-      default: {
-        const cell = displayStyle === 'button_only'
-          ? 'bg-transparent group-hover:bg-slate-50/70'
-          : intensity === 'subtle'
-          ? 'bg-gradient-to-b from-emerald-50/30 to-green-50/20 group-hover:from-emerald-100/40 group-hover:to-green-100/30'
-          : intensity === 'vivid'
-          ? 'bg-gradient-to-b from-emerald-100/70 to-green-100/60 group-hover:from-emerald-200/70 group-hover:to-green-200/60'
-          : 'bg-gradient-to-b from-emerald-50/50 to-green-50/40 group-hover:from-emerald-100/50 group-hover:to-green-100/40';
+    };
 
-        const btn = displayStyle === 'cell_only'
-          ? 'text-emerald-950 font-black'
-          : intensity === 'subtle'
-          ? 'bg-emerald-50 text-emerald-900 border border-emerald-300 font-bold shadow-2xs'
-          : intensity === 'vivid'
-          ? 'bg-gradient-to-b from-emerald-100 via-green-200 to-emerald-200 text-emerald-950 border border-emerald-400 font-black shadow-xs ring-1 ring-emerald-400'
-          : 'bg-gradient-to-b from-emerald-50 via-emerald-100/80 to-emerald-100 text-emerald-900 border border-emerald-300 font-bold shadow-2xs ring-1 ring-emerald-300/40';
+    const p = classicPalettes[normLevel];
+    const cellBg = displayStyle === 'button_only'
+      ? 'bg-transparent group-hover:bg-slate-50/70'
+      : intensity === 'subtle'
+      ? p.cellSubtle
+      : intensity === 'vivid'
+      ? p.cellVivid
+      : p.cellMed;
 
-        return { cellBg: cell, buttonClass: btn };
-      }
-    }
+    const buttonClass = displayStyle === 'cell_only'
+      ? p.textOnly
+      : intensity === 'subtle'
+      ? p.btnSubtle
+      : intensity === 'vivid'
+      ? p.btnVivid
+      : p.btnMed;
+
+    return { cellBg, buttonClass };
   }
 
   if (theme === 'modern') {
-    switch (level) {
-      case 'L0':
-        return {
-          cellBg: 'bg-transparent group-hover:bg-slate-50/70',
-          buttonClass: 'bg-slate-100 text-slate-500 border border-slate-200 font-medium'
-        };
-      case 'L1':
-        return {
-          cellBg: displayStyle === 'button_only' ? 'bg-transparent' : 'bg-gradient-to-b from-sky-50/40 to-blue-50/30 group-hover:from-sky-100/50',
-          buttonClass: displayStyle === 'cell_only'
-            ? 'text-sky-900 font-bold'
-            : 'bg-gradient-to-b from-sky-50 to-blue-100 text-sky-900 border border-sky-300 font-semibold shadow-2xs'
-        };
-      case 'L2':
-      default:
-        return {
-          cellBg: displayStyle === 'button_only' ? 'bg-transparent' : 'bg-gradient-to-b from-teal-50/50 to-emerald-50/40 group-hover:from-teal-100/50',
-          buttonClass: displayStyle === 'cell_only'
-            ? 'text-teal-900 font-black'
-            : 'bg-gradient-to-b from-teal-50 to-emerald-100 text-teal-950 border border-teal-300 font-bold shadow-2xs ring-1 ring-teal-300/40'
-        };
-    }
+    const modernPalettes: Record<CompetencyLevel, { cell: string; textOnly: string; btn: string }> = {
+      L0: {
+        cell: 'bg-slate-100/75 group-hover:bg-slate-200/60',
+        textOnly: 'text-slate-700 font-bold',
+        btn: 'bg-slate-200 text-slate-800 border border-slate-300 font-semibold'
+      },
+      L1: {
+        cell: 'bg-sky-50/75 group-hover:bg-sky-100/70',
+        textOnly: 'text-sky-900 font-bold',
+        btn: 'bg-gradient-to-b from-sky-100 to-blue-100 text-sky-950 border border-sky-300 font-bold shadow-2xs'
+      },
+      L2: {
+        cell: 'bg-teal-50/75 group-hover:bg-teal-100/70',
+        textOnly: 'text-teal-900 font-black',
+        btn: 'bg-gradient-to-b from-teal-100 to-emerald-100 text-teal-950 border border-teal-400 font-bold shadow-2xs ring-1 ring-teal-300/40'
+      },
+      L3: {
+        cell: 'bg-indigo-50/75 group-hover:bg-indigo-100/70',
+        textOnly: 'text-indigo-900 font-black',
+        btn: 'bg-gradient-to-b from-indigo-100 to-violet-100 text-indigo-950 border border-indigo-400 font-bold shadow-2xs'
+      },
+      L4: {
+        cell: 'bg-violet-50/75 group-hover:bg-violet-100/70',
+        textOnly: 'text-violet-900 font-black',
+        btn: 'bg-gradient-to-b from-violet-100 to-purple-100 text-violet-950 border border-violet-400 font-bold shadow-2xs'
+      },
+      L5: {
+        cell: 'bg-fuchsia-50/75 group-hover:bg-fuchsia-100/70',
+        textOnly: 'text-fuchsia-900 font-black',
+        btn: 'bg-gradient-to-b from-fuchsia-100 to-pink-100 text-fuchsia-950 border border-fuchsia-400 font-bold shadow-2xs'
+      }
+    };
+    const p = modernPalettes[normLevel];
+    return {
+      cellBg: displayStyle === 'button_only' ? 'bg-transparent group-hover:bg-slate-50/70' : p.cell,
+      buttonClass: displayStyle === 'cell_only' ? p.textOnly : p.btn
+    };
   }
 
   if (theme === 'risk') {
-    switch (level) {
-      case 'L0':
-        return {
-          cellBg: displayStyle === 'button_only' ? 'bg-transparent' : 'bg-gradient-to-b from-rose-50/40 to-red-50/30 group-hover:from-rose-100/50',
-          buttonClass: displayStyle === 'cell_only'
-            ? 'text-rose-900 font-bold'
-            : 'bg-gradient-to-b from-rose-50 to-rose-100 text-rose-900 border border-rose-300 font-bold shadow-2xs'
-        };
-      case 'L1':
-        return {
-          cellBg: displayStyle === 'button_only' ? 'bg-transparent' : 'bg-gradient-to-b from-amber-50/40 to-yellow-50/30 group-hover:from-amber-100/50',
-          buttonClass: displayStyle === 'cell_only'
-            ? 'text-amber-900 font-bold'
-            : 'bg-gradient-to-b from-amber-50 to-amber-100 text-amber-900 border border-amber-300 font-semibold shadow-2xs'
-        };
-      case 'L2':
-      default:
-        return {
-          cellBg: displayStyle === 'button_only' ? 'bg-transparent' : 'bg-gradient-to-b from-emerald-50/50 to-green-50/40 group-hover:from-emerald-100/50',
-          buttonClass: displayStyle === 'cell_only'
-            ? 'text-emerald-900 font-black'
-            : 'bg-gradient-to-b from-emerald-50 to-emerald-100 text-emerald-950 border border-emerald-300 font-bold shadow-2xs ring-1 ring-emerald-300/40'
-        };
-    }
+    const riskPalettes: Record<CompetencyLevel, { cell: string; textOnly: string; btn: string }> = {
+      L0: {
+        cell: 'bg-rose-100/65 group-hover:bg-rose-100/90',
+        textOnly: 'text-rose-900 font-bold',
+        btn: 'bg-gradient-to-b from-rose-100 to-rose-200 text-rose-950 border border-rose-400 font-bold shadow-2xs'
+      },
+      L1: {
+        cell: 'bg-amber-100/60 group-hover:bg-amber-100/85',
+        textOnly: 'text-amber-900 font-bold',
+        btn: 'bg-gradient-to-b from-amber-100 to-amber-200 text-amber-950 border border-amber-400 font-bold shadow-2xs'
+      },
+      L2: {
+        cell: 'bg-emerald-100/60 group-hover:bg-emerald-100/85',
+        textOnly: 'text-emerald-900 font-black',
+        btn: 'bg-gradient-to-b from-emerald-100 to-emerald-200 text-emerald-950 border border-emerald-400 font-bold shadow-2xs ring-1 ring-emerald-300/40'
+      },
+      L3: {
+        cell: 'bg-cyan-100/60 group-hover:bg-cyan-100/85',
+        textOnly: 'text-cyan-900 font-black',
+        btn: 'bg-gradient-to-b from-cyan-100 to-cyan-200 text-cyan-950 border border-cyan-400 font-bold shadow-2xs'
+      },
+      L4: {
+        cell: 'bg-blue-100/60 group-hover:bg-blue-100/85',
+        textOnly: 'text-blue-900 font-black',
+        btn: 'bg-gradient-to-b from-blue-100 to-blue-200 text-blue-950 border border-blue-400 font-bold shadow-2xs'
+      },
+      L5: {
+        cell: 'bg-purple-100/60 group-hover:bg-purple-100/85',
+        textOnly: 'text-purple-900 font-black',
+        btn: 'bg-gradient-to-b from-purple-100 to-purple-200 text-purple-950 border border-purple-400 font-bold shadow-2xs'
+      }
+    };
+    const p = riskPalettes[normLevel];
+    return {
+      cellBg: displayStyle === 'button_only' ? 'bg-transparent group-hover:bg-slate-50/70' : p.cell,
+      buttonClass: displayStyle === 'cell_only' ? p.textOnly : p.btn
+    };
   }
 
-  switch (level) {
-    case 'L0':
-      return {
-        cellBg: 'bg-slate-100/80 group-hover:bg-slate-200/70',
-        buttonClass: 'bg-slate-200 text-slate-900 border-2 border-slate-400 font-bold shadow-2xs'
-      };
-    case 'L1':
-      return {
-        cellBg: 'bg-amber-100/70 group-hover:bg-amber-200/70',
-        buttonClass: 'bg-amber-300 text-amber-950 border-2 border-amber-500 font-black shadow-xs'
-      };
-    case 'L2':
-    default:
-      return {
-        cellBg: 'bg-emerald-100/80 group-hover:bg-emerald-200/80',
-        buttonClass: 'bg-emerald-400 text-emerald-950 border-2 border-emerald-600 font-black shadow-xs'
-      };
-  }
+  // High Contrast
+  const highContrastPalettes: Record<CompetencyLevel, { cellBg: string; buttonClass: string }> = {
+    L0: {
+      cellBg: 'bg-rose-100/90 group-hover:bg-rose-200/80',
+      buttonClass: 'bg-rose-500 text-white border-2 border-rose-700 font-black shadow-xs'
+    },
+    L1: {
+      cellBg: 'bg-amber-100/90 group-hover:bg-amber-200/80',
+      buttonClass: 'bg-amber-400 text-amber-950 border-2 border-amber-600 font-black shadow-xs'
+    },
+    L2: {
+      cellBg: 'bg-emerald-100/90 group-hover:bg-emerald-200/80',
+      buttonClass: 'bg-emerald-500 text-white border-2 border-emerald-700 font-black shadow-xs'
+    },
+    L3: {
+      cellBg: 'bg-sky-100/90 group-hover:bg-sky-200/80',
+      buttonClass: 'bg-sky-500 text-white border-2 border-sky-700 font-black shadow-xs'
+    },
+    L4: {
+      cellBg: 'bg-indigo-100/90 group-hover:bg-indigo-200/80',
+      buttonClass: 'bg-indigo-600 text-white border-2 border-indigo-800 font-black shadow-xs'
+    },
+    L5: {
+      cellBg: 'bg-purple-100/90 group-hover:bg-purple-200/80',
+      buttonClass: 'bg-purple-600 text-white border-2 border-purple-800 font-black shadow-xs'
+    }
+  };
+  return highContrastPalettes[normLevel];
 };
 
 interface SkillMatrixTableProps {
@@ -179,7 +258,6 @@ interface SkillMatrixTableProps {
   setGroupByDomain: (val: boolean) => void;
   onSelectMember?: (memberName: string) => void;
   onOpenSortModal: () => void;
-  onOpenManualSync?: () => void;
   onOpenCompetencyModal?: () => void;
   heatmapConfig?: HeatmapConfig;
   onUpdateHeatmapConfig?: (config: HeatmapConfig) => void;
@@ -194,7 +272,6 @@ export const SkillMatrixTable: React.FC<SkillMatrixTableProps> = ({
   setGroupByDomain,
   onSelectMember,
   onOpenSortModal,
-  onOpenManualSync,
   onOpenCompetencyModal,
   heatmapConfig,
   onUpdateHeatmapConfig,
@@ -230,7 +307,7 @@ export const SkillMatrixTable: React.FC<SkillMatrixTableProps> = ({
   };
 
   const domains = Array.from(new Set(skills.map(s => s.domain)));
-  const competencyLevels: CompetencyLevel[] = ['L0', 'L1', 'L2'];
+  const competencyLevels = getActiveCompetencyLevels(competencyDefs, skills);
   const totalColumns = members.length + (groupByDomain ? 6 : 7);
 
   return (
@@ -251,17 +328,6 @@ export const SkillMatrixTable: React.FC<SkillMatrixTableProps> = ({
             <ArrowDownUp className="w-3.5 h-3.5 text-slate-500" />
             <span>Sắp Xếp Hiển Thị</span>
           </button>
-
-          {onOpenManualSync && (
-            <button
-              onClick={onOpenManualSync}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-lg transition-colors shadow-2xs cursor-pointer"
-              title="Kiểm tra và kéo dữ liệu mới nhất từ SharePoint về Web"
-            >
-              <Zap className="w-3.5 h-3.5 fill-current text-indigo-600" />
-              <span>Đồng Bộ Từ SharePoint</span>
-            </button>
-          )}
         </div>
 
         {/* View Options: Heatmap display controls & Group by domain */}

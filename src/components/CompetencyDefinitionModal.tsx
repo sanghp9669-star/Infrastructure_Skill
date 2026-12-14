@@ -1,5 +1,6 @@
 import React from 'react';
 import { SharePointCompetencyDef } from '../types/skills';
+import { getLevelVisualMeta } from '../utils/competencyUtils';
 import { X, BookOpen, FileSpreadsheet, Info } from 'lucide-react';
 
 interface CompetencyDefinitionModalProps {
@@ -16,12 +17,6 @@ export const CompetencyDefinitionModal: React.FC<CompetencyDefinitionModalProps>
   onExportExcel
 }) => {
   if (!isOpen) return null;
-
-  const badgeColors: Record<string, string> = {
-    L0: 'bg-slate-100 text-slate-700 border-slate-300',
-    L1: 'bg-orange-100 text-orange-900 border-orange-300',
-    L2: 'bg-emerald-100 text-emerald-900 border-emerald-300'
-  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
@@ -58,36 +53,43 @@ export const CompetencyDefinitionModal: React.FC<CompetencyDefinitionModalProps>
                 Chưa có dữ liệu bảng Competency Definition từ file SharePoint.
               </p>
               <p className="text-[11px] text-slate-500">
-                Vui lòng nhấn &quot;Đồng Bộ SharePoint ➔ Web&quot; để cập nhật từ file Excel gốc.
+                Vui lòng nhấn nút &quot;Update&quot; để cập nhật từ file Excel gốc trên SharePoint.
               </p>
             </div>
           ) : (
             <div className="space-y-3">
-              {competencyDefs.map(def => (
-                <div
-                  key={def.level}
-                  className="p-4 rounded-xl bg-slate-50/90 border border-slate-200 flex items-start gap-4"
-                >
-                  <span
-                    className={`px-3 py-1.5 rounded-lg font-mono font-black text-sm border shrink-0 ${
-                      badgeColors[def.level] || 'bg-indigo-100 text-indigo-900 border-indigo-300'
+              {competencyDefs.map(def => {
+                const meta = getLevelVisualMeta(def.level);
+                return (
+                  <div
+                    key={def.level}
+                    className={`p-4 rounded-xl border flex items-start gap-4 ${
+                      meta ? meta.cardClass : 'bg-slate-50/90 border-slate-200'
                     }`}
                   >
-                    {def.level}
-                  </span>
-                  <div className="space-y-1 flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="font-bold text-slate-900 text-sm">{def.name || def.level}</h4>
-                      <span className="text-[11px] font-mono font-bold text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-200 shrink-0">
-                        Điểm: {def.score}
-                      </span>
+                    <span
+                      className={`px-3 py-1.5 rounded-lg font-mono font-black text-sm border shrink-0 shadow-2xs ${
+                        meta
+                          ? `${meta.bgClass} ${meta.textClass} ${meta.borderClass}`
+                          : 'bg-slate-100 text-slate-800 border-slate-300'
+                      }`}
+                    >
+                      {def.level}
+                    </span>
+                    <div className="space-y-1 flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="font-bold text-slate-900 text-sm">{def.name || def.level}</h4>
+                        <span className="text-[11px] font-mono font-bold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200 shrink-0">
+                          Điểm: {def.score}
+                        </span>
+                      </div>
+                      {def.description && (
+                        <p className="text-xs text-slate-600 leading-relaxed">{def.description}</p>
+                      )}
                     </div>
-                    {def.description && (
-                      <p className="text-xs text-slate-600 leading-relaxed">{def.description}</p>
-                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

@@ -9,6 +9,7 @@ import {
   buildCompetencyDefMap,
   computeSkillStats,
   getEvaluatedScore,
+  getLevelVisualMeta,
   normalizeRating
 } from '../utils/competencyUtils';
 
@@ -225,16 +226,23 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
       {effectiveConfig.showCompetencyLegend && (
         <div className="mb-4 text-[10px] flex flex-wrap items-center gap-3 p-2 border border-slate-200 bg-slate-50 print-break-inside-avoid">
           <strong className="font-bold text-slate-900">Định nghĩa mức năng lực (Sheet Competency Definition):</strong>
-          {legendItems.map((item, idx) => (
-            <React.Fragment key={item.level}>
-              {idx > 0 && <span>·</span>}
-              <span className="inline-flex items-center gap-1">
-                <strong className="text-slate-800 font-bold">{item.level}:</strong>
-                <span className="text-slate-600">{item.name}</span>
+          {legendItems.map(item => {
+            const meta = getLevelVisualMeta(item.level);
+            return (
+              <span key={item.level} className="inline-flex items-center gap-1">
+                <strong
+                  className={`px-1.5 py-0.5 rounded border font-bold ${
+                    meta
+                      ? `${meta.bgClass} ${meta.textClass} ${meta.borderClass}`
+                      : 'bg-white text-slate-800 border-slate-300'
+                  }`}
+                >
+                  {item.level}
+                </strong>
+                <span className="text-slate-700">{item.name}</span>
               </span>
-            </React.Fragment>
-          ))}
-          <span>·</span>
+            );
+          })}
           <span className="text-slate-500 italic">—: Ô trống chưa đánh giá</span>
         </div>
       )}
@@ -314,20 +322,13 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
 
                   {activeMembers.map(m => {
                     const lvl = normalizeRating(s.ratings?.[m.name]);
-                    const isL2 = lvl === 'L2';
-                    const isL1 = lvl === 'L1';
+                    const meta = getLevelVisualMeta(lvl);
 
                     return (
                       <td
                         key={m.name}
                         className={`p-1 border-r border-slate-300 text-center font-bold ${
-                          isL2
-                            ? 'bg-emerald-50 text-emerald-900 font-black'
-                            : isL1
-                            ? 'bg-orange-50 text-orange-900'
-                            : lvl === 'L0'
-                            ? 'text-slate-600'
-                            : 'text-slate-400 font-normal'
+                          meta ? `${meta.bgClass} ${meta.textClass}` : 'bg-white text-slate-400 font-normal'
                         }`}
                       >
                         {lvl || '—'}

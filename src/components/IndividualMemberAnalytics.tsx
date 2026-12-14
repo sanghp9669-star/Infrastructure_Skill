@@ -4,7 +4,9 @@ import {
   buildCompetencyDefMap,
   computeMemberStats,
   getEvaluatedScore,
-  normalizeRating
+  getLevelVisualMeta,
+  normalizeRating,
+  UNRATED_STYLE
 } from '../utils/competencyUtils';
 import {
   User,
@@ -293,37 +295,53 @@ export const IndividualMemberAnalytics: React.FC<IndividualMemberAnalyticsProps>
             </div>
           </div>
 
-          <div className="grid grid-cols-4 gap-2.5 text-center shrink-0">
-            <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-white/15 min-w-[85px]">
-              <span className="text-[10px] uppercase font-bold text-slate-300 block">Mức L2</span>
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center shrink-0">
+            <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-emerald-400/30 min-w-[78px]">
+              <span className="text-[10px] uppercase font-bold text-emerald-200 block">Mức L2</span>
               <strong className="text-xl font-black text-emerald-400 tabular-nums block mt-0.5">
                 {memberStats.l2Count}
               </strong>
-              <span className="text-[9px] text-slate-400">{defMap.L2.name}</span>
+              <span className="text-[9px] text-slate-300 truncate block">{defMap.L2.name}</span>
             </div>
 
-            <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-white/15 min-w-[85px]">
+            <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-amber-400/30 min-w-[78px]">
+              <span className="text-[10px] uppercase font-bold text-amber-200 block">Mức L1</span>
+              <strong className="text-xl font-black text-amber-300 tabular-nums block mt-0.5">
+                {memberStats.l1Count}
+              </strong>
+              <span className="text-[9px] text-slate-300 truncate block">{defMap.L1.name}</span>
+            </div>
+
+            <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-rose-400/30 min-w-[78px]">
+              <span className="text-[10px] uppercase font-bold text-rose-200 block">Mức L0</span>
+              <strong className="text-xl font-black text-rose-300 tabular-nums block mt-0.5">
+                {memberStats.l0Count}
+              </strong>
+              <span className="text-[9px] text-slate-300 truncate block">{defMap.L0.name}</span>
+            </div>
+
+            <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-white/15 min-w-[78px]">
               <span className="text-[10px] uppercase font-bold text-slate-300 block">SME</span>
               <strong className="text-xl font-black text-purple-300 tabular-nums block mt-0.5">
                 {smeSkills.length}
               </strong>
-              <span className="text-[9px] text-slate-400">Trong SharePoint</span>
+              <span className="text-[9px] text-slate-400">SharePoint</span>
             </div>
 
-            <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-white/15 min-w-[85px]">
+            <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-white/15 min-w-[78px]">
               <span className="text-[10px] uppercase font-bold text-slate-300 block">Owner</span>
               <strong className="text-xl font-black text-indigo-300 tabular-nums block mt-0.5">
                 {ownedSkills.length}
               </strong>
-              <span className="text-[9px] text-slate-400">Trong SharePoint</span>
+              <span className="text-[9px] text-slate-400">SharePoint</span>
             </div>
 
-            <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-white/15 min-w-[85px]">
+            <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-white/15 min-w-[78px]">
               <span className="text-[10px] uppercase font-bold text-slate-300 block">Backup</span>
               <strong className="text-xl font-black text-teal-300 tabular-nums block mt-0.5">
                 {backupSkills.length}
               </strong>
-              <span className="text-[9px] text-slate-400">Trong SharePoint</span>
+              <span className="text-[9px] text-slate-400">SharePoint</span>
             </div>
           </div>
         </div>
@@ -543,7 +561,7 @@ export const IndividualMemberAnalytics: React.FC<IndividualMemberAnalyticsProps>
 
           <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
             <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 rounded-lg border border-emerald-200/90 flex items-center gap-1.5 shadow-2xs">
-              <span className="w-2.5 h-2.5 bg-emerald-600 rounded-full" />
+              <span className="w-2.5 h-2.5 bg-emerald-500 rounded-full" />
               <span>L2: {memberStats.l2Count} ({pctOfTotal(memberStats.l2Count)}%)</span>
             </span>
 
@@ -552,8 +570,8 @@ export const IndividualMemberAnalytics: React.FC<IndividualMemberAnalyticsProps>
               <span>L1: {memberStats.l1Count} ({pctOfTotal(memberStats.l1Count)}%)</span>
             </span>
 
-            <span className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg border border-slate-200 flex items-center gap-1.5 shadow-2xs">
-              <span className="w-2.5 h-2.5 bg-slate-400 rounded-full" />
+            <span className="px-2.5 py-1 bg-rose-50 text-rose-800 rounded-lg border border-rose-200/90 flex items-center gap-1.5 shadow-2xs">
+              <span className="w-2.5 h-2.5 bg-rose-500 rounded-full" />
               <span>L0: {memberStats.l0Count} ({pctOfTotal(memberStats.l0Count)}%)</span>
             </span>
 
@@ -576,20 +594,20 @@ export const IndividualMemberAnalytics: React.FC<IndividualMemberAnalyticsProps>
                 <div className="flex items-center gap-2 text-[10px] font-mono shrink-0">
                   <span className="text-emerald-700 font-bold">L2: {item.l2}</span>
                   <span className="text-amber-700 font-bold">L1: {item.l1}</span>
-                  <span className="text-slate-500">L0: {item.l0}</span>
+                  <span className="text-rose-700 font-bold">L0: {item.l0}</span>
                   {item.unrated > 0 && <span className="text-slate-400">—: {item.unrated}</span>}
                 </div>
               </div>
 
               <div className="w-full h-3 bg-slate-200 rounded-full overflow-hidden flex shadow-2xs">
                 {item.l2 > 0 && (
-                  <div style={{ width: `${item.l2Pct}%` }} className="bg-emerald-600 h-full" title={`L2: ${item.l2}`} />
+                  <div style={{ width: `${item.l2Pct}%` }} className="bg-emerald-500 h-full" title={`L2: ${item.l2}`} />
                 )}
                 {item.l1 > 0 && (
                   <div style={{ width: `${item.l1Pct}%` }} className="bg-amber-400 h-full" title={`L1: ${item.l1}`} />
                 )}
                 {item.l0 > 0 && (
-                  <div style={{ width: `${item.l0Pct}%` }} className="bg-slate-400 h-full" title={`L0: ${item.l0}`} />
+                  <div style={{ width: `${item.l0Pct}%` }} className="bg-rose-500 h-full" title={`L0: ${item.l0}`} />
                 )}
                 {item.unrated > 0 && (
                   <div style={{ width: `${item.unratedPct}%` }} className="bg-slate-100 h-full" title={`Chưa đánh giá: ${item.unrated}`} />
@@ -631,6 +649,7 @@ export const IndividualMemberAnalytics: React.FC<IndividualMemberAnalyticsProps>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[480px] overflow-y-auto p-1">
           {displayedSkills.map(s => {
             const def = s.level ? defMap[s.level] : null;
+            const visualMeta = getLevelVisualMeta(s.level);
             const isOwner = s.owner === selectedMember.name;
             const isBackup = s.backup === selectedMember.name;
             const isSme = s.sme === selectedMember.name;
@@ -639,11 +658,7 @@ export const IndividualMemberAnalytics: React.FC<IndividualMemberAnalyticsProps>
               <div
                 key={s.id}
                 className={`p-3 rounded-xl border transition-all ${
-                  s.level === 'L2'
-                    ? 'bg-emerald-50/30 border-emerald-200/80'
-                    : s.level === 'L1'
-                    ? 'bg-amber-50/30 border-amber-200/80'
-                    : 'bg-slate-50/50 border-slate-200/70'
+                  visualMeta ? visualMeta.cardClass : UNRATED_STYLE.cardClass
                 }`}
               >
                 <div className="flex items-start justify-between gap-2 mb-1.5">

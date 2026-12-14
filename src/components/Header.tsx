@@ -5,7 +5,7 @@ import {
   Printer, 
   Layers, 
   BarChart3, 
-  FolderSync,
+  RefreshCw,
   BookOpen,
   Lock
 } from 'lucide-react';
@@ -19,7 +19,8 @@ interface HeaderProps {
   totalSkills: number;
   totalMembers: number;
   isSyncing: boolean;
-  onOpenManualSync: () => void;
+  lastSyncTime?: string;
+  onUpdateFromSharePoint: () => void;
   onOpenCompetencyModal: () => void;
 }
 
@@ -31,7 +32,8 @@ export const Header: React.FC<HeaderProps> = ({
   totalSkills,
   totalMembers,
   isSyncing,
-  onOpenManualSync,
+  lastSyncTime,
+  onUpdateFromSharePoint,
   onOpenCompetencyModal
 }) => {
   return (
@@ -105,15 +107,16 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden xl:inline">Mức Độ L0-L2</span>
             </button>
 
-            {/* SHAREPOINT -> WEB PULL SYNC BUTTON */}
+            {/* ONE-CLICK SHAREPOINT UPDATE BUTTON */}
             <button
-              onClick={onOpenManualSync}
+              type="button"
+              onClick={onUpdateFromSharePoint}
               disabled={isSyncing}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 active:scale-95 disabled:opacity-50 rounded-lg transition-all shadow-xs cursor-pointer"
-              title="Kéo dữ liệu kỹ năng & thành viên mới nhất từ SharePoint về Web"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 active:scale-95 disabled:opacity-60 rounded-lg transition-all shadow-xs cursor-pointer"
+              title={`Tự động cập nhật dữ liệu mới nhất từ SharePoint đã cấu hình${lastSyncTime ? ` (Lần gần nhất: ${lastSyncTime})` : ''}`}
             >
-              <FolderSync className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>{isSyncing ? 'Đang Đồng Bộ...' : 'Đồng Bộ SharePoint ➔ Web'}</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? 'Đang Update...' : 'Update'}</span>
             </button>
 
             <button

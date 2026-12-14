@@ -390,9 +390,8 @@ def sync(target_url=None, force=False, local_file=None):
             lower_sample = data_bytes[:3000].lower()
             if b'<html' in lower_sample or b'<!doctype' in lower_sample or b'sign in' in lower_sample or b'bssointerrupt' in lower_sample:
                 raise Exception(
-                    'Link SharePoint này yêu cầu đăng nhập tài khoản Microsoft (bị chặn bởi quyền bảo mật tổ chức). '
-                    'Vui lòng chia sẻ lại link ở chế độ "Bất kỳ ai có liên kết" (Anyone with the link), '
-                    'hoặc dùng tab "Nguồn File Excel Trên Máy Tính (.xlsx)" để tải trực tiếp file lên hệ thống.'
+                    'Link SharePoint đã cấu hình đang yêu cầu đăng nhập tài khoản Microsoft. '
+                    'Vui lòng chia sẻ file ở chế độ "Bất kỳ ai có liên kết" (Anyone with the link) để nút Update tự động kéo dữ liệu.'
                 )
             raise Exception('File tải về không đúng định dạng Excel (XLSX).')
 

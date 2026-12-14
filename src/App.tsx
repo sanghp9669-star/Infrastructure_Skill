@@ -24,14 +24,13 @@ import { FilterBar } from './components/FilterBar';
 import { SkillMatrixTable } from './components/SkillMatrixTable';
 import { RealtimeCharts } from './components/RealtimeCharts';
 import { MemberProfileModal } from './components/MemberProfileModal';
-import { TwoWaySharePointSyncModal } from './components/TwoWaySharePointSyncModal';
 import { CompetencyDefinitionModal } from './components/CompetencyDefinitionModal';
 import { ENTERPRISE_STACK_ORDER, SortOrganizeModal, SortStrategy } from './components/SortOrganizeModal';
 import { HeatmapConfigModal, DEFAULT_HEATMAP_CONFIG } from './components/HeatmapConfigModal';
 import { PrintReportView, createDefaultPrintConfig } from './components/PrintReportView';
 import { PrintCustomizationModal } from './components/PrintCustomizationModal';
 import { exportSkillsToCSV, exportSkillsToExcel } from './utils/exportUtils';
-import { CheckCircle2, FolderSync, Loader2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, X } from 'lucide-react';
 
 const AVATAR_PALETTE = [
   'from-blue-600 to-indigo-700',
@@ -67,11 +66,17 @@ export default function App() {
   // Sync state & View Modals
   const [syncState, setSyncState] = useState<SyncState | null>(null);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
-  const [isManualSyncModalOpen, setIsManualSyncModalOpen] = useState<boolean>(false);
   const [isCompetencyModalOpen, setIsCompetencyModalOpen] = useState<boolean>(false);
-  const [syncToastMessage, setSyncToastMessage] = useState<string | null>(null);
+  const [syncToast, setSyncToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [isSortModalOpen, setIsSortModalOpen] = useState<boolean>(false);
   const [selectedProfileMember, setSelectedProfileMember] = useState<TeamMember | null>(null);
+
+  const showToast = useCallback((message: string, type: 'success' | 'error' = 'success', durationMs = 5000) => {
+    setSyncToast({ message, type });
+    setTimeout(() => {
+      setSyncToast(prev => (prev?.message === message ? null : prev));
+    }, durationMs);
+  }, []);
 
   // Visual Heatmap Customization state (display-only preference)
   const [heatmapConfig, setHeatmapConfig] = useState<HeatmapConfig>(() => {
@@ -92,8 +97,7 @@ export default function App() {
     } catch {
       // ignore
     }
-    setSyncToastMessage('Đã cập nhật tùy biến hiển thị màu sắc Heatmap thành công!');
-    setTimeout(() => setSyncToastMessage(null), 3500);
+    showToast('Đã cập nhật tùy biến hiển thị màu sắc Heatmap thành công!', 'success', 3500);
   };
 
   // Print & PDF Customization state
@@ -316,14 +320,15 @@ export default function App() {
     return memberNotes.length > 0 ? `${baseMsg} (${memberNotes.join(' · ')})` : baseMsg;
   };
 
-  // Pull sync online from SharePoint
-  const handleManualSyncOnline = async (url?: string): Promise<ManualSyncResult | null> => {
+  // One-click pull update from pre-configured SharePoint source
+  const handleOneClickUpdate = async (): Promise<void> => {
+    if (isSyncing) return;
     setIsSyncing(true);
     try {
       const res = await fetch('/api/manual-sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ force: true, url })
+        body: JSON.stringify({ force: true })
       });
       const data: ManualSyncResult = await res.json();
       if (data.success && Array.isArray(data.skills)) {
@@ -332,47 +337,12 @@ export default function App() {
         if ((data as any).state) {
           setSyncState((data as any).state);
         }
-        setSyncToastMessage(formatSyncToast(data, 'Đã đồng bộ dữ liệu thực tế từ SharePoint thành công!'));
-        setTimeout(() => setSyncToastMessage(null), 6000);
+        showToast(formatSyncToast(data, 'Đã cập nhật dữ liệu mới nhất từ SharePoint thành công!'), 'success', 6000);
+      } else {
+        showToast(data.error || 'Không thể cập nhật dữ liệu từ SharePoint đã cấu hình.', 'error', 7000);
       }
-      return data;
     } catch (err: any) {
-      return {
-        success: false,
-        changed: false,
-        error: err.message
-      };
-    } finally {
-      setIsSyncing(false);
-    }
-  };
-
-  // Pull sync from uploaded Excel file
-  const handleManualSyncFile = async (fileBase64: string, filename: string): Promise<ManualSyncResult | null> => {
-    setIsSyncing(true);
-    try {
-      const res = await fetch('/api/manual-sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ force: true, fileBase64, filename })
-      });
-      const data: ManualSyncResult = await res.json();
-      if (data.success && Array.isArray(data.skills)) {
-        const compDefs = data.competencyDefinitions || (data as any).state?.competencyDefinitions || [];
-        updateSkillsAndMembersFromSync(data.skills, data.members, compDefs);
-        if ((data as any).state) {
-          setSyncState((data as any).state);
-        }
-        setSyncToastMessage(formatSyncToast(data, `Đã đồng bộ dữ liệu thực tế từ file ${filename}!`));
-        setTimeout(() => setSyncToastMessage(null), 6000);
-      }
-      return data;
-    } catch (err: any) {
-      return {
-        success: false,
-        changed: false,
-        error: err.message
-      };
+      showToast(err?.message || 'Lỗi kết nối khi cập nhật dữ liệu từ SharePoint.', 'error', 7000);
     } finally {
       setIsSyncing(false);
     }
@@ -427,8 +397,7 @@ export default function App() {
     }
 
     setSkills(sorted);
-    setSyncToastMessage('Đã sắp xếp thứ tự hiển thị bảng kỹ năng (chế độ chỉ xem).');
-    setTimeout(() => setSyncToastMessage(null), 3500);
+    showToast('Đã sắp xếp thứ tự hiển thị bảng kỹ năng (chế độ chỉ xem).', 'success', 3500);
   };
 
   // Filter skills based on criteria (strictly evaluating actual rated cells)
@@ -525,15 +494,23 @@ export default function App() {
       className="min-h-screen flex flex-col font-sans bg-slate-50 text-slate-900 transition-colors duration-150"
     >
       {/* Toast Notification Banner */}
-      {syncToastMessage && (
-        <div className="bg-indigo-900 text-white px-4 py-2 text-xs flex items-center justify-between no-print animate-in slide-in-from-top duration-200">
-          <div className="max-w-7xl mx-auto w-full flex items-center justify-between">
+      {syncToast && (
+        <div
+          className={`px-4 py-2 text-xs flex items-center justify-between no-print animate-in slide-in-from-top duration-200 ${
+            syncToast.type === 'error' ? 'bg-rose-800 text-white' : 'bg-indigo-900 text-white'
+          }`}
+        >
+          <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span className="font-medium">{syncToastMessage}</span>
+              {syncToast.type === 'error' ? (
+                <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              )}
+              <span className="font-medium">{syncToast.message}</span>
             </div>
             <button
-              onClick={() => setSyncToastMessage(null)}
+              onClick={() => setSyncToast(null)}
               className="text-white/80 hover:text-white p-1"
             >
               <X className="w-3.5 h-3.5" />
@@ -552,7 +529,8 @@ export default function App() {
         totalSkills={skills.length}
         totalMembers={members.length}
         isSyncing={isSyncing}
-        onOpenManualSync={() => setIsManualSyncModalOpen(true)}
+        lastSyncTime={syncState?.lastSyncTime}
+        onUpdateFromSharePoint={handleOneClickUpdate}
         onOpenCompetencyModal={() => setIsCompetencyModalOpen(true)}
       />
 
@@ -566,21 +544,22 @@ export default function App() {
         ) : skills.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto border border-indigo-200">
-              <FolderSync className="w-6 h-6" />
+              <RefreshCw className={`w-6 h-6 ${isSyncing ? 'animate-spin' : ''}`} />
             </div>
             <div className="space-y-1">
               <h2 className="text-base font-bold text-slate-900">Chưa có dữ liệu đồng bộ từ file SharePoint</h2>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Hệ thống chỉ hiển thị dữ liệu thực tế từ file Excel SharePoint. Vui lòng đồng bộ để tải danh sách kỹ năng và thành viên.
+                Hệ thống chỉ hiển thị dữ liệu thực tế từ file Excel SharePoint đã khai báo sẵn. Nhấn Update để tự động tải danh sách kỹ năng và thành viên.
               </p>
             </div>
             <button
               type="button"
-              onClick={() => setIsManualSyncModalOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs cursor-pointer"
+              onClick={handleOneClickUpdate}
+              disabled={isSyncing}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg shadow-xs cursor-pointer"
             >
-              <FolderSync className="w-4 h-4" />
-              <span>Đồng Bộ Từ SharePoint</span>
+              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? 'Đang Update...' : 'Update'}</span>
             </button>
           </div>
         ) : (
@@ -612,7 +591,6 @@ export default function App() {
                   setGroupByDomain={setGroupByDomain}
                   onSelectMember={handleOpenMemberProfile}
                   onOpenSortModal={() => setIsSortModalOpen(true)}
-                  onOpenManualSync={() => setIsManualSyncModalOpen(true)}
                   onOpenCompetencyModal={() => setIsCompetencyModalOpen(true)}
                   heatmapConfig={heatmapConfig}
                   onUpdateHeatmapConfig={handleSaveHeatmapConfig}
@@ -660,15 +638,6 @@ export default function App() {
         skills={skills}
         competencyDefs={competencyDefs}
         onFilterMember={handleFilterMember}
-      />
-
-      <TwoWaySharePointSyncModal
-        isOpen={isManualSyncModalOpen}
-        onClose={() => setIsManualSyncModalOpen(false)}
-        syncState={syncState}
-        onPullFromSharePoint={handleManualSyncOnline}
-        onPullFromFile={handleManualSyncFile}
-        isSyncing={isSyncing}
       />
 
       <CompetencyDefinitionModal
