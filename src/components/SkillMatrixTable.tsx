@@ -308,7 +308,7 @@ export const SkillMatrixTable: React.FC<SkillMatrixTableProps> = ({
 
   const domains = Array.from(new Set(skills.map(s => s.domain)));
   const competencyLevels = getActiveCompetencyLevels(competencyDefs, skills);
-  const totalColumns = members.length + (groupByDomain ? 6 : 7);
+  const totalColumns = members.length + (groupByDomain ? 3 : 4);
 
   return (
     <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden">
@@ -485,16 +485,6 @@ export const SkillMatrixTable: React.FC<SkillMatrixTableProps> = ({
                 </th>
               ))}
 
-              {/* Roles */}
-              <th className="py-2.5 px-2 text-center w-24 border-r border-slate-200" title="Người phụ trách chính của kỹ năng">
-                Phụ Trách
-              </th>
-              <th className="py-2.5 px-2 text-center w-24 border-r border-slate-200" title="Người hỗ trợ hoặc dự phòng">
-                Dự Phòng
-              </th>
-              <th className="py-2.5 px-2 text-center w-24 border-r border-slate-200" title="Người giỏi nhất / chuyên gia">
-                Chuyên Gia
-              </th>
               <th className="py-2.5 px-3 text-center w-16">
                 Điểm TB
               </th>
@@ -608,7 +598,6 @@ const SkillTableRow: React.FC<SkillTableRowProps> = ({
   const { avgScore } = computeSkillStats(item, members);
   const avg = avgScore !== null ? avgScore.toFixed(1) : '—';
 
-  const isSPOF = (item.sme || item.owner) && !item.backup;
   const isPending = item.status === 'pending';
 
   return (
@@ -644,16 +633,6 @@ const SkillTableRow: React.FC<SkillTableRowProps> = ({
               >
                 <Clock className="w-2.5 h-2.5 text-amber-600" />
                 Chờ Duyệt
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {isSPOF && (
-              <span
-                className="text-[10px] text-amber-700 font-semibold bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 whitespace-nowrap"
-                title="Chỉ 1 người phụ trách, thiếu Backup (SPOF)"
-              >
-                Thiếu Backup
               </span>
             )}
           </div>
@@ -697,48 +676,6 @@ const SkillTableRow: React.FC<SkillTableRowProps> = ({
           </td>
         );
       })}
-
-      {/* Owner (Read-Only) */}
-      <td className="py-1.5 px-2 border-r border-slate-200 text-center">
-        {item.owner ? (
-          <span
-            className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-900 border border-slate-200"
-            title={`Người phụ trách: ${item.owner}`}
-          >
-            {item.owner}
-          </span>
-        ) : (
-          <span className="text-slate-300 text-[11px]">—</span>
-        )}
-      </td>
-
-      {/* Backup (Read-Only) */}
-      <td className="py-1.5 px-2 border-r border-slate-200 text-center">
-        {item.backup ? (
-          <span
-            className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-900 border border-slate-200"
-            title={`Người dự phòng: ${item.backup}`}
-          >
-            {item.backup}
-          </span>
-        ) : (
-          <span className="text-slate-300 text-[11px]">—</span>
-        )}
-      </td>
-
-      {/* SME (Read-Only) */}
-      <td className="py-1.5 px-2 border-r border-slate-200 text-center">
-        {item.sme ? (
-          <span
-            className="inline-block px-2 py-0.5 rounded text-[11px] font-bold bg-indigo-50 text-indigo-950 border border-indigo-200"
-            title={`Chuyên gia SME: ${item.sme}`}
-          >
-            {item.sme}
-          </span>
-        ) : (
-          <span className="text-slate-300 text-[11px]">—</span>
-        )}
-      </td>
 
       {/* Score */}
       <td className="py-2 px-2 text-center font-mono font-bold text-slate-700 text-xs tabular-nums">

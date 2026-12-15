@@ -16,11 +16,7 @@ import {
 import {
   X,
   CheckCircle2,
-  Layers,
-  Briefcase,
-  Radar,
-  Crown,
-  Sparkles
+  Radar
 } from 'lucide-react';
 
 interface MemberProfileModalProps {
@@ -38,8 +34,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
   competencyDefs,
   onFilterMember
 }) => {
-  const [activeTab, setActiveTab] = useState<'radar' | 'responsibilities' | 'skills'>('radar');
-  const [respFilter, setRespFilter] = useState<'all' | 'owner' | 'sme' | 'backup' | 'spof'>('all');
+  const [activeTab, setActiveTab] = useState<'radar' | 'skills'>('radar');
   const [skillLevelFilter, setSkillLevelFilter] = useState<'all' | 'L2' | 'L1' | 'L0' | 'unrated'>('all');
 
   const defMap = useMemo(() => buildCompetencyDefMap(competencyDefs), [competencyDefs]);
@@ -62,44 +57,6 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
       };
     });
   }, [skills, memberName]);
-
-  const ownedSkills = useMemo(() => skills.filter(s => s.owner === memberName), [skills, memberName]);
-  const backupSkills = useMemo(() => skills.filter(s => s.backup === memberName), [skills, memberName]);
-  const smeSkills = useMemo(() => skills.filter(s => s.sme === memberName), [skills, memberName]);
-  const assignedAnySkills = useMemo(
-    () => skills.filter(s => s.owner === memberName || s.backup === memberName || s.sme === memberName),
-    [skills, memberName]
-  );
-  const spofResponsibleSkills = useMemo(
-    () => skills.filter(s => (s.owner === memberName || s.sme === memberName) && !s.backup),
-    [skills, memberName]
-  );
-
-  const responsibilityByDomain = useMemo(() => {
-    const map: Record<string, { domain: string; ownerCount: number; smeCount: number; backupCount: number; total: number }> = {};
-
-    assignedAnySkills.forEach(s => {
-      const d = (s.domain || '').trim();
-      if (!d) return;
-      if (!map[d]) {
-        map[d] = { domain: d, ownerCount: 0, smeCount: 0, backupCount: 0, total: 0 };
-      }
-      if (s.owner === memberName) map[d].ownerCount++;
-      if (s.sme === memberName) map[d].smeCount++;
-      if (s.backup === memberName) map[d].backupCount++;
-      map[d].total++;
-    });
-
-    return Object.values(map).sort((a, b) => b.total - a.total);
-  }, [assignedAnySkills, memberName]);
-
-  const filteredRespSkills = useMemo(() => {
-    if (respFilter === 'owner') return ownedSkills;
-    if (respFilter === 'sme') return smeSkills;
-    if (respFilter === 'backup') return backupSkills;
-    if (respFilter === 'spof') return spofResponsibleSkills;
-    return assignedAnySkills;
-  }, [respFilter, assignedAnySkills, ownedSkills, smeSkills, backupSkills, spofResponsibleSkills]);
 
   const filteredMemberSkills = useMemo(() => {
     if (skillLevelFilter === 'all') return memberSkills;
@@ -233,19 +190,6 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
           >
             <Radar className="w-4 h-4 text-indigo-600" />
             <span>Biểu Đồ Theo Domain</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('responsibilities')}
-            className={`flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-bold rounded-t-xl transition-all border-t border-x shrink-0 cursor-pointer ${
-              activeTab === 'responsibilities'
-                ? 'bg-white text-indigo-700 border-slate-200 -mb-px shadow-2xs font-extrabold'
-                : 'text-slate-600 hover:text-slate-900 border-transparent hover:bg-slate-100'
-            }`}
-          >
-            <Crown className="w-4 h-4 text-amber-500" />
-            <span>Vai Trò Owner / Backup / SME ({assignedAnySkills.length})</span>
           </button>
 
           <button
@@ -409,140 +353,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
             </div>
           )}
 
-          {/* TAB 2: ROLES FROM SHAREPOINT */}
-          {activeTab === 'responsibilities' && (
-            <div className="space-y-6 animate-in fade-in duration-150">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                <div
-                  onClick={() => setRespFilter(respFilter === 'owner' ? 'all' : 'owner')}
-                  className={`p-3 rounded-xl border transition-all cursor-pointer ${
-                    respFilter === 'owner' ? 'bg-indigo-50 border-indigo-300 ring-2 ring-indigo-500/20' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">Owner</span>
-                  <strong className="text-indigo-700 text-2xl font-black tabular-nums block mt-0.5">
-                    {ownedSkills.length}
-                  </strong>
-                </div>
-
-                <div
-                  onClick={() => setRespFilter(respFilter === 'sme' ? 'all' : 'sme')}
-                  className={`p-3 rounded-xl border transition-all cursor-pointer ${
-                    respFilter === 'sme' ? 'bg-purple-50 border-purple-300 ring-2 ring-purple-500/20' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">SME</span>
-                  <strong className="text-purple-700 text-2xl font-black tabular-nums block mt-0.5">
-                    {smeSkills.length}
-                  </strong>
-                </div>
-
-                <div
-                  onClick={() => setRespFilter(respFilter === 'backup' ? 'all' : 'backup')}
-                  className={`p-3 rounded-xl border transition-all cursor-pointer ${
-                    respFilter === 'backup' ? 'bg-teal-50 border-teal-300 ring-2 ring-teal-500/20' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">Backup</span>
-                  <strong className="text-teal-700 text-2xl font-black tabular-nums block mt-0.5">
-                    {backupSkills.length}
-                  </strong>
-                </div>
-
-                <div
-                  onClick={() => setRespFilter(respFilter === 'spof' ? 'all' : 'spof')}
-                  className={`p-3 rounded-xl border transition-all cursor-pointer ${
-                    respFilter === 'spof' ? 'bg-rose-50 border-rose-300 ring-2 ring-rose-500/20' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  <span className="text-slate-500 block text-[10px] font-bold uppercase tracking-wider">Thiếu Backup</span>
-                  <strong className={`text-2xl font-black tabular-nums block mt-0.5 ${spofResponsibleSkills.length > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
-                    {spofResponsibleSkills.length}
-                  </strong>
-                </div>
-              </div>
-
-              {assignedAnySkills.length === 0 ? (
-                <div className="p-8 text-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-300">
-                  File SharePoint hiện không gán <strong>{member.name}</strong> ở các cột Owner, Backup hoặc SME.
-                </div>
-              ) : (
-                <>
-                  <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/90 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h5 className="font-bold text-slate-900 text-xs flex items-center gap-1.5 uppercase tracking-wider">
-                        <Layers className="w-3.5 h-3.5 text-indigo-600" />
-                        <span>Phân Bổ Vai Trò Theo Domain</span>
-                      </h5>
-                      <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-lg">
-                        {responsibilityByDomain.length} Domains
-                      </span>
-                    </div>
-
-                    <div className="space-y-2">
-                      {responsibilityByDomain.map(item => (
-                        <div key={item.domain} className="p-3 rounded-xl bg-white border border-slate-200/80 flex items-center justify-between text-xs">
-                          <span className="font-bold text-slate-900 truncate pr-2">{item.domain}</span>
-                          <div className="flex items-center gap-2 text-[11px] shrink-0 font-medium">
-                            {item.ownerCount > 0 && (
-                              <span className="text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200 font-semibold">
-                                {item.ownerCount} Owner
-                              </span>
-                            )}
-                            {item.smeCount > 0 && (
-                              <span className="text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200 font-semibold">
-                                {item.smeCount} SME
-                              </span>
-                            )}
-                            {item.backupCount > 0 && (
-                              <span className="text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200 font-semibold">
-                                {item.backupCount} Backup
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
-                      <h5 className="font-bold text-slate-900 text-xs flex items-center gap-1.5 uppercase tracking-wider">
-                        <Briefcase className="w-3.5 h-3.5 text-indigo-600" />
-                        <span>Danh Sách Kỹ Năng ({filteredRespSkills.length})</span>
-                      </h5>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[320px] overflow-y-auto pr-1">
-                      {filteredRespSkills.map(s => {
-                        const myLvl = normalizeRating(s.ratings?.[memberName]);
-                        const def = myLvl ? defMap[myLvl] : null;
-                        return (
-                          <div key={s.id} className="p-3 rounded-xl bg-white border border-slate-200 flex flex-col justify-between gap-2">
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <span className="font-bold text-slate-900 text-xs block">{s.skill}</span>
-                                <span className="text-[10px] text-slate-500 block mt-0.5">{s.domain}</span>
-                              </div>
-                              <span
-                                className={`px-2 py-0.5 rounded font-bold text-[10px] shrink-0 border ${
-                                  def ? `${def.bgClass} ${def.textClass} ${def.borderClass}` : 'bg-white text-slate-400 border-dashed border-slate-300'
-                                }`}
-                              >
-                                {myLvl || '—'}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* TAB 3: SKILLS LIST */}
+          {/* TAB 2: SKILLS LIST */}
           {activeTab === 'skills' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -608,7 +419,6 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                   {filteredMemberSkills.map(s => {
                     const def = s.level ? defMap[s.level] : null;
                     const visualMeta = getLevelVisualMeta(s.level);
-                    const memberCert = s.memberEvidence?.[memberName] || s.evidence;
 
                     return (
                       <div
@@ -620,12 +430,6 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                         <div className="min-w-0">
                           <span className="font-bold text-slate-900 block truncate text-xs">{s.skill}</span>
                           <span className="text-[10px] text-slate-500 block mt-0.5">{s.domain}</span>
-                          {memberCert && (
-                            <div className="mt-1.5 text-[10px] text-indigo-700 flex items-center gap-1 font-medium truncate">
-                              <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
-                              <span className="truncate">{memberCert}</span>
-                            </div>
-                          )}
                         </div>
                         {def ? (
                           <span

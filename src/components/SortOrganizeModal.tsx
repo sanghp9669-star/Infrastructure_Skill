@@ -25,8 +25,7 @@ export type SortStrategy =
   | 'domain_az'
   | 'skill_az'
   | 'score_desc'
-  | 'score_asc'
-  | 'risk_spof_first';
+  | 'score_asc';
 
 interface SortOrganizeModalProps {
   isOpen: boolean;
@@ -61,13 +60,6 @@ export const SortOrganizeModal: React.FC<SortOrganizeModalProps> = ({
       description: 'Sắp xếp logic từ Phần Cứng/DC -> Mạng/Wireless -> Lưu Trữ -> Ảo Hóa -> Hệ Điều Hành -> Container/Cloud -> Cơ Sở Dữ Liệu -> Giám Sát -> Bảo Mật -> M365/UC -> DevOps -> AI',
       badge: 'Khuyên Dùng',
       badgeColor: 'bg-indigo-50 text-indigo-700 border-indigo-200'
-    },
-    {
-      id: 'risk_spof_first',
-      title: 'Ưu Tiên Rủi Ro & Lỗ Hổng Kỹ Năng (SPOF Priority)',
-      description: 'Đưa tất cả các kỹ năng thiếu Backup hoặc chỉ có 1 người phụ trách lên đầu danh sách để lãnh đạo ưu tiên đào tạo và chuyển giao',
-      badge: 'Quản Trị Rủi Ro',
-      badgeColor: 'bg-amber-50 text-amber-700 border-amber-200'
     },
     {
       id: 'domain_az',

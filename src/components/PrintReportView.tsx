@@ -23,9 +23,9 @@ export const createDefaultPrintConfig = (members: TeamMember[], domains: string[
     showDomain: true,
     showSkill: true,
     members: members.map(m => m.name),
-    showOwner: true,
-    showBackup: true,
-    showSme: true,
+    showOwner: false,
+    showBackup: false,
+    showSme: false,
     showEvidence: false,
     showAvgScore: true,
     showL2Rate: false
@@ -93,9 +93,14 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
     activeMembers.some(m => (getEvaluatedScore(s.ratings?.[m.name]) ?? -1) >= 2)
   ).length;
 
-  const spofSkills = reportSkills.filter(s => (s.sme || s.owner) && !s.backup);
-  const coveredSkills = reportSkills.filter(s => s.sme && s.backup);
-  const unassignedSkills = reportSkills.filter(s => !s.sme && !s.backup);
+  let evaluatedCells = 0;
+  const totalCells = totalSkills * activeMembers.length;
+  reportSkills.forEach(s => {
+    activeMembers.forEach(m => {
+      if (normalizeRating(s.ratings?.[m.name])) evaluatedCells++;
+    });
+  });
+  const evaluationPct = totalCells > 0 ? Math.round((evaluatedCells / totalCells) * 100) : 0;
 
   const selectedDomainCount = effectiveConfig.selectedDomains?.length || allDomains.length;
   const isCustomDomainSet = selectedDomainCount < allDomains.length;
@@ -188,7 +193,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
 
       {/* Executive KPIs */}
       {effectiveConfig.showKpis && (
-        <div className="grid grid-cols-4 gap-3 mb-5 p-3.5 bg-slate-50 border border-slate-300 rounded-lg text-center print-break-inside-avoid">
+        <div className="grid grid-cols-3 gap-3 mb-5 p-3.5 bg-slate-50 border border-slate-300 rounded-lg text-center print-break-inside-avoid">
           <div className="p-1">
             <span className="text-[10px] text-slate-500 uppercase font-semibold block">Tổng Kỹ Năng Báo Cáo</span>
             <div className="text-2xl font-bold text-slate-900">{totalSkills}</div>
@@ -204,19 +209,12 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
             <span className="text-[10px] text-slate-500">{defMap.L2.name}</span>
           </div>
           <div className="p-1">
-            <span className="text-[10px] text-slate-500 uppercase font-semibold block">Đủ SME & Backup</span>
+            <span className="text-[10px] text-slate-500 uppercase font-semibold block">Độ Phủ Đánh Giá</span>
             <div className="text-2xl font-bold text-slate-900">
-              {coveredSkills.length} ({totalSkills > 0 ? Math.round((coveredSkills.length / totalSkills) * 100) : 0}%)
-            </div>
-            <span className="text-[10px] text-slate-500">Theo cột SharePoint</span>
-          </div>
-          <div className="p-1">
-            <span className="text-[10px] text-slate-500 uppercase font-semibold block">Thiếu Backup (SPOF)</span>
-            <div className="text-2xl font-bold text-amber-800">
-              {spofSkills.length} ({totalSkills > 0 ? Math.round((spofSkills.length / totalSkills) * 100) : 0}%)
+              {evaluationPct}%
             </div>
             <span className="text-[10px] text-slate-500">
-              {unassignedSkills.length > 0 ? `+ ${unassignedSkills.length} trống SME & Backup` : 'Có Owner/SME, trống Backup'}
+              {evaluatedCells} / {totalCells} ô đã đánh giá
             </span>
           </div>
         </div>
@@ -267,19 +265,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
               </th>
             ))}
 
-            {effectiveConfig.visibleColumns.showOwner && (
-              <th className="p-1.5 border-r border-slate-300 w-16 text-center">Owner</th>
-            )}
-            {effectiveConfig.visibleColumns.showBackup && (
-              <th className="p-1.5 border-r border-slate-300 w-16 text-center">Backup</th>
-            )}
-            {effectiveConfig.visibleColumns.showSme && (
-              <th className="p-1.5 border-r border-slate-300 w-16 text-center">SME</th>
-            )}
 
-            {effectiveConfig.visibleColumns.showEvidence && (
-              <th className="p-1.5 border-r border-slate-300 min-w-[100px]">Minh Chứng</th>
-            )}
 
             {effectiveConfig.visibleColumns.showAvgScore && (
               <th className="p-1.5 border-r border-slate-300 text-center w-12">Đ.TB</th>
@@ -336,27 +322,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
                     );
                   })}
 
-                  {effectiveConfig.visibleColumns.showOwner && (
-                    <td className="p-1 border-r border-slate-300 text-center font-medium">
-                      {s.owner || ''}
-                    </td>
-                  )}
-                  {effectiveConfig.visibleColumns.showBackup && (
-                    <td className="p-1 border-r border-slate-300 text-center font-semibold">
-                      {s.backup || ''}
-                    </td>
-                  )}
-                  {effectiveConfig.visibleColumns.showSme && (
-                    <td className="p-1 border-r border-slate-300 text-center font-medium">
-                      {s.sme || ''}
-                    </td>
-                  )}
 
-                  {effectiveConfig.visibleColumns.showEvidence && (
-                    <td className="p-1 border-r border-slate-300 text-slate-600 truncate max-w-[150px]">
-                      {s.evidence || '—'}
-                    </td>
-                  )}
 
                   {effectiveConfig.visibleColumns.showAvgScore && (
                     <td className={`p-1 text-center font-mono font-bold ${effectiveConfig.visibleColumns.showL2Rate ? 'border-r border-slate-300' : ''}`}>

@@ -1,6 +1,6 @@
 import React from 'react';
-import { CompetencyLevel, FilterOptions, Project, SkillItem, TeamMember } from '../types/skills';
-import { Search, X, RotateCcw, Filter, User, Layers, AlertTriangle } from 'lucide-react';
+import { FilterOptions, Project, SkillItem, TeamMember } from '../types/skills';
+import { Search, X, RotateCcw, User, Layers } from 'lucide-react';
 
 interface FilterBarProps {
   filter: FilterOptions;
@@ -29,14 +29,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     filter.selectedDomain !== 'all' ||
     filter.selectedMember !== 'all' ||
     (filter.selectedProject && filter.selectedProject !== 'all') ||
-    filter.minLevel !== 'all' ||
-    filter.roleStatus !== 'all';
-
-  // Compute live counts for SPOF risk categories
-  const spofCount = skills ? skills.filter(s => (s.sme || s.owner) && !s.backup).length : 0;
-  const noBackupCount = skills ? skills.filter(s => !s.backup).length : 0;
-  const noSmeCount = skills ? skills.filter(s => !s.sme).length : 0;
-  const noOwnerCount = skills ? skills.filter(s => !s.owner).length : 0;
+    filter.minLevel !== 'all';
 
   return (
     <div className="bg-white rounded-xl p-4 border border-slate-200/90 shadow-2xs mb-6 no-print">
@@ -109,113 +102,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
         </div>
       </div>
 
-      {/* Quick SPOF & Role Risk Filters Strip */}
-      <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-[11px] font-bold text-slate-500 flex items-center gap-1 mr-1">
-            <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
-            <span>Lọc Nhanh Rủi Ro SPOF:</span>
-          </span>
-
-          <button
-            type="button"
-            onClick={() => setFilter(prev => ({ ...prev, roleStatus: 'all' }))}
-            className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-all ${
-              filter.roleStatus === 'all'
-                ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            Tất Cả ({totalCount})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilter(prev => ({ ...prev, roleStatus: 'risk_spof' }))}
-            className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-all flex items-center gap-1 cursor-pointer ${
-              filter.roleStatus === 'risk_spof'
-                ? 'bg-amber-500 text-slate-950 border-amber-600 font-extrabold shadow-2xs'
-                : 'bg-amber-50 text-amber-900 border-amber-200/90 hover:bg-amber-100'
-            }`}
-            title="Kỹ năng chỉ có 1 người phụ trách, không có người dự phòng"
-          >
-            <span>⚠️ Rủi Ro SPOF (Chỉ 1 người)</span>
-            {(spofCount > 0 || noBackupCount > 0) && (
-              <span className="px-1.5 py-0.2 text-[10px] bg-amber-200/90 text-amber-950 rounded font-black tabular-nums">
-                {spofCount || noBackupCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilter(prev => ({ ...prev, roleStatus: 'no_sme' }))}
-            className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-all flex items-center gap-1 cursor-pointer ${
-              filter.roleStatus === 'no_sme'
-                ? 'bg-rose-600 text-white border-rose-700 font-extrabold shadow-2xs'
-                : 'bg-rose-50 text-rose-900 border-rose-200/90 hover:bg-rose-100'
-            }`}
-            title="Kỹ năng chưa có chuyên gia mức L2 hỗ trợ"
-          >
-            <span>🔴 Chưa Có SME</span>
-            {noSmeCount > 0 && (
-              <span className="px-1.5 py-0.2 text-[10px] bg-rose-200/90 text-rose-950 rounded font-black tabular-nums">
-                {noSmeCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilter(prev => ({ ...prev, roleStatus: 'no_backup' }))}
-            className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-all flex items-center gap-1 cursor-pointer ${
-              filter.roleStatus === 'no_backup'
-                ? 'bg-orange-500 text-white border-orange-600 font-extrabold shadow-2xs'
-                : 'bg-orange-50 text-orange-900 border-orange-200/90 hover:bg-orange-100'
-            }`}
-            title="Kỹ năng chưa gán nhân sự dự phòng (Backup)"
-          >
-            <span>🛡️ Chưa Có Backup</span>
-            {noBackupCount > 0 && (
-              <span className="px-1.5 py-0.2 text-[10px] bg-orange-200/90 text-orange-950 rounded font-black tabular-nums">
-                {noBackupCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilter(prev => ({ ...prev, roleStatus: 'no_owner' }))}
-            className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-all flex items-center gap-1 cursor-pointer ${
-              filter.roleStatus === 'no_owner'
-                ? 'bg-purple-600 text-white border-purple-700 font-extrabold shadow-2xs'
-                : 'bg-purple-50 text-purple-900 border-purple-200/90 hover:bg-purple-100'
-            }`}
-            title="Kỹ năng chưa có người phụ trách chính (Owner)"
-          >
-            <span>👑 Chưa Có Owner</span>
-            {noOwnerCount > 0 && (
-              <span className="px-1.5 py-0.2 text-[10px] bg-purple-200/90 text-purple-950 rounded font-black tabular-nums">
-                {noOwnerCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilter(prev => ({ ...prev, roleStatus: 'fully_covered' }))}
-            className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-all flex items-center gap-1 cursor-pointer ${
-              filter.roleStatus === 'fully_covered'
-                ? 'bg-emerald-600 text-white border-emerald-700 font-extrabold shadow-2xs'
-                : 'bg-emerald-50 text-emerald-900 border-emerald-200/90 hover:bg-emerald-100'
-            }`}
-            title="Kỹ năng có đủ Owner + Backup + SME"
-          >
-            <span>✅ Đủ Đội Ngũ</span>
-          </button>
-        </div>
-
-        {/* Counter and Reset */}
+      {/* Counter and Reset */}
+      <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-end gap-3">
         <div className="flex items-center gap-3 text-xs">
           <span className="text-slate-500">
             Hiển thị <strong className="text-slate-900 font-semibold tabular-nums">{filteredCount}</strong> / {totalCount} kỹ năng

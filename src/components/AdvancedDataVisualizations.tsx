@@ -4,13 +4,8 @@ import { buildCompetencyDefMap, getEvaluatedScore, normalizeRating } from '../ut
 import {
   Radar,
   Grid3X3,
-  Award,
-  ShieldCheck,
-  ShieldAlert,
   PieChart as PieIcon,
-  Filter,
-  CheckCircle2,
-  AlertTriangle
+  Filter
 } from 'lucide-react';
 
 interface AdvancedDataVisualizationsProps {
@@ -26,7 +21,7 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
 }) => {
   const [selectedEngineerForRadar, setSelectedEngineerForRadar] = useState<string>('all');
   const [heatmapDomainFilter, setHeatmapDomainFilter] = useState<string>('all');
-  const [activeSubTab, setActiveSubTab] = useState<'radar' | 'heatmap' | 'spof_donut' | 'certs'>('radar');
+  const [activeSubTab, setActiveSubTab] = useState<'radar' | 'heatmap'>('radar');
 
   const defMap = useMemo(() => buildCompetencyDefMap(competencyDefs), [competencyDefs]);
   const domains = useMemo(() => Array.from(new Set(skills.map(s => s.domain).filter(Boolean))).sort(), [skills]);
@@ -78,79 +73,7 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
     });
   }, [domains, skills, members, selectedEngineerForRadar]);
 
-  // 2. SPOF & Role Coverage Statistics
-  const coverageStats = useMemo(() => {
-    const totalSkills = skills.length;
-    let fullCoverage = 0;
-    let missingBackup = 0;
-    let missingSME = 0;
-    let noRolesAssigned = 0;
-
-    skills.forEach(s => {
-      const hasOwner = Boolean(s.owner);
-      const hasBackup = Boolean(s.backup);
-      const hasSME = Boolean(s.sme);
-
-      if (hasOwner && hasBackup && hasSME) {
-        fullCoverage++;
-      } else if ((hasOwner || hasSME) && !hasBackup) {
-        missingBackup++;
-      } else if (!hasSME && hasOwner) {
-        missingSME++;
-      } else if (!hasOwner && !hasBackup && !hasSME) {
-        noRolesAssigned++;
-      } else {
-        missingBackup++;
-      }
-    });
-
-    const fullPct = totalSkills > 0 ? Math.round((fullCoverage / totalSkills) * 100) : 0;
-    const backupPct = totalSkills > 0 ? Math.round((missingBackup / totalSkills) * 100) : 0;
-    const smePct = totalSkills > 0 ? Math.round((missingSME / totalSkills) * 100) : 0;
-
-    return {
-      totalSkills,
-      fullCoverage,
-      missingBackup,
-      missingSME,
-      noRolesAssigned,
-      fullPct,
-      backupPct,
-      smePct
-    };
-  }, [skills]);
-
-  // 3. Evidence / Certifications from SharePoint
-  const certStats = useMemo(() => {
-    const certsByMember: Record<string, { member: TeamMember; certList: string[] }> = {};
-    let totalCertsCount = 0;
-
-    members.forEach(m => {
-      certsByMember[m.name] = { member: m, certList: [] };
-    });
-
-    skills.forEach(s => {
-      members.forEach(m => {
-        const memEvidence = s.memberEvidence?.[m.name]?.trim();
-        const sharedEvidence = s.evidence?.trim();
-        const lvl = normalizeRating(s.ratings?.[m.name]);
-        if (memEvidence) {
-          certsByMember[m.name]?.certList.push(`${s.skill}: ${memEvidence}`);
-          totalCertsCount++;
-        } else if (sharedEvidence && lvl === 'L2') {
-          certsByMember[m.name]?.certList.push(`${s.skill}: ${sharedEvidence}`);
-          totalCertsCount++;
-        }
-      });
-    });
-
-    return {
-      certsByMember: Object.values(certsByMember),
-      totalCertsCount
-    };
-  }, [skills, members]);
-
-  // 4. Heatmap Skills Filtered
+  // 2. Heatmap Skills Filtered
   const filteredHeatmapSkills = useMemo(() => {
     if (heatmapDomainFilter === 'all') return skills;
     return skills.filter(s => s.domain === heatmapDomainFilter);
@@ -197,27 +120,6 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
             <span>Ma Trận Nhiệt 2D</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('spof_donut')}
-            className={`px-3 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'spof_donut' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            <span>Phân Bổ Vai Trò</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('certs')}
-            className={`px-3 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'certs' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Award className="w-3.5 h-3.5" />
-            <span>Minh Chứng</span>
-          </button>
         </div>
       </div>
 
@@ -424,131 +326,6 @@ export const AdvancedDataVisualizations: React.FC<AdvancedDataVisualizationsProp
         </div>
       )}
 
-      {/* VIEW 3: SPOF & ROLE COVERAGE */}
-      {activeSubTab === 'spof_donut' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-4 bg-emerald-50/70 rounded-xl border border-emerald-200 space-y-2">
-              <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>Đủ Owner + Backup + SME</span>
-              </span>
-              <div className="text-2xl font-black text-emerald-700 font-mono">
-                {coverageStats.fullCoverage}{' '}
-                <span className="text-xs font-bold text-emerald-600">
-                  / {coverageStats.totalSkills} ({coverageStats.fullPct}%)
-                </span>
-              </div>
-              <p className="text-[11px] text-emerald-800">
-                Số kỹ năng đã điền đủ cả 3 cột Owner, Backup và SME trong file SharePoint.
-              </p>
-            </div>
-
-            <div className="p-4 bg-amber-50/70 rounded-xl border border-amber-200 space-y-2">
-              <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4 text-amber-600" />
-                <span>Có Owner/SME Nhưng Thiếu Backup</span>
-              </span>
-              <div className="text-2xl font-black text-amber-700 font-mono">
-                {coverageStats.missingBackup}{' '}
-                <span className="text-xs font-bold text-amber-600">
-                  / {coverageStats.totalSkills} ({coverageStats.backupPct}%)
-                </span>
-              </div>
-              <p className="text-[11px] text-amber-800">
-                Số kỹ năng đã có Owner hoặc SME nhưng cột Backup đang để trống.
-              </p>
-            </div>
-
-            <div className="p-4 bg-rose-50/70 rounded-xl border border-rose-200 space-y-2">
-              <span className="text-xs font-bold text-rose-900 flex items-center gap-1.5">
-                <ShieldAlert className="w-4 h-4 text-rose-600" />
-                <span>Chưa Gán Vai Trò / Thiếu SME</span>
-              </span>
-              <div className="text-2xl font-black text-rose-700 font-mono">
-                {coverageStats.missingSME + coverageStats.noRolesAssigned}{' '}
-                <span className="text-xs font-bold text-rose-600">
-                  / {coverageStats.totalSkills}
-                </span>
-              </div>
-              <p className="text-[11px] text-rose-800">
-                Số kỹ năng có cột SME hoặc toàn bộ cột vai trò đang trống trong file SharePoint.
-              </p>
-            </div>
-          </div>
-
-          <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-            <span className="text-xs font-bold text-slate-800 block">
-              Tỷ Lệ Phân Bổ Cột Vai Trò Từ File SharePoint
-            </span>
-            <div className="w-full h-4 bg-slate-200 rounded-full flex overflow-hidden shadow-2xs">
-              <div
-                style={{ width: `${coverageStats.fullPct}%` }}
-                className="bg-emerald-500 h-full"
-                title={`Đầy đủ vai trò: ${coverageStats.fullPct}%`}
-              />
-              <div
-                style={{ width: `${coverageStats.backupPct}%` }}
-                className="bg-amber-400 h-full"
-                title={`Thiếu Backup: ${coverageStats.backupPct}%`}
-              />
-              <div
-                style={{ width: `${Math.max(0, 100 - coverageStats.fullPct - coverageStats.backupPct)}%` }}
-                className="bg-rose-500 h-full"
-                title={`Thiếu SME / Chưa gán: ${Math.max(0, 100 - coverageStats.fullPct - coverageStats.backupPct)}%`}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* VIEW 4: EVIDENCE / CERTIFICATIONS */}
-      {activeSubTab === 'certs' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h4 className="font-bold text-slate-900 text-xs flex items-center gap-2">
-              <Award className="w-4 h-4 text-indigo-600" />
-              <span>Minh Chứng Ghi Nhận Theo {members.length} Thành Viên</span>
-            </h4>
-            <span className="text-xs font-bold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-200">
-              {certStats.totalCertsCount} minh chứng có dữ liệu
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {certStats.certsByMember.map(item => (
-              <div key={item.member.name} className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                <div className="flex items-center gap-2">
-                  <div className={`w-8 h-8 rounded-lg bg-gradient-to-br ${item.member.avatarColor} text-white font-bold text-xs flex items-center justify-center shadow-xs`}>
-                    {item.member.name.charAt(0)}
-                  </div>
-                  <div>
-                    <span className="font-bold text-slate-900 text-xs block">{item.member.name}</span>
-                  </div>
-                </div>
-
-                <div className="space-y-1 border-t border-slate-200/60 pt-2">
-                  <span className="text-[10px] font-bold text-slate-600 block">Minh chứng trong file SharePoint:</span>
-                  {item.certList.length > 0 ? (
-                    <ul className="space-y-1">
-                      {item.certList.slice(0, 5).map((cert, cIdx) => (
-                        <li key={cIdx} className="text-[11px] font-semibold text-emerald-800 flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                          <span className="truncate">{cert}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <span className="text-[11px] text-slate-400 italic block">
-                      Chưa có dữ liệu minh chứng trong file SharePoint
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

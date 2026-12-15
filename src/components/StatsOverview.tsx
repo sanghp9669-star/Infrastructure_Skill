@@ -3,7 +3,6 @@ import { SkillItem, TeamMember } from '../types/skills';
 import { computeMemberStats, getEvaluatedScore, normalizeRating } from '../utils/competencyUtils';
 import {
   CheckCircle2,
-  ShieldAlert,
   GraduationCap,
   Target,
   ArrowRight
@@ -23,30 +22,12 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
     members.some(m => (getEvaluatedScore(s.ratings?.[m.name]) ?? -1) >= 2)
   ).length;
 
-  // Fully covered (has both SME and Backup)
-  const fullyCovered = skills.filter(s => s.sme && s.backup).length;
-
-  // Single Point of Failure (SPOF): has SME or Owner but NO backup
-  const spofCount = skills.filter(s => (s.sme || s.owner) && !s.backup).length;
-
   const readyPercentage = totalSkills > 0 ? Math.round((readySkills / totalSkills) * 100) : 0;
-  const coveragePercentage = totalSkills > 0 ? Math.round((fullyCovered / totalSkills) * 100) : 0;
 
   // Factual per-member L1/evaluated breakdown from SharePoint cells (blank cells excluded from L0/L1/L2)
   const memberTrainingAnalysis = useMemo(() => {
     return members.map(m => {
       const stats = computeMemberStats(skills, m.name);
-      let assignedUnderL2 = 0;
-
-      skills.forEach(s => {
-        const lvl = normalizeRating(s.ratings?.[m.name]);
-        if ((s.owner === m.name || s.backup === m.name) && lvl) {
-          const score = getEvaluatedScore(lvl) ?? 0;
-          if (score < 2) assignedUnderL2++;
-        }
-      });
-
-      const needsTraining = stats.l1Count > 0 || assignedUnderL2 > 0;
       return {
         member: m,
         l0: stats.l0Count,
@@ -54,8 +35,7 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
         l2: stats.l2Count,
         unrated: stats.unratedCount,
         evaluated: stats.evaluatedCount,
-        assignedUnderL2,
-        needsTraining
+        needsTraining: stats.l1Count > 0
       };
     });
   }, [members, skills]);
@@ -70,43 +50,32 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
 
   // Domain coverage analysis strictly from SharePoint domains & evaluated cells
   const domainCoverageAnalysis = useMemo(() => {
-    const domainMap: Record<string, { total: number; ready: number; withBackup: number }> = {};
+    const domainMap: Record<string, { total: number; ready: number }> = {};
     skills.forEach(s => {
       const d = (s.domain || '').trim();
       if (!d) return;
       if (!domainMap[d]) {
-        domainMap[d] = { total: 0, ready: 0, withBackup: 0 };
+        domainMap[d] = { total: 0, ready: 0 };
       }
       domainMap[d].total++;
 
       const isReady = members.some(m => (getEvaluatedScore(s.ratings?.[m.name]) ?? -1) >= 2);
       if (isReady) domainMap[d].ready++;
-
-      if (s.backup && (s.sme || s.owner)) {
-        domainMap[d].withBackup++;
-      }
     });
 
     const domains = Object.entries(domainMap).map(([domain, data]) => {
       const coveragePct = data.total > 0 ? (data.ready / data.total) * 100 : 0;
-      const backupPct = data.total > 0 ? (data.withBackup / data.total) * 100 : 0;
       return {
         domain,
         total: data.total,
         ready: data.ready,
-        coveragePct: Math.round(coveragePct),
-        backupPct: Math.round(backupPct)
+        coveragePct: Math.round(coveragePct)
       };
     });
 
     const avgCoverage =
       domains.length > 0
         ? Math.round(domains.reduce((sum, d) => sum + d.coveragePct, 0) / domains.length)
-        : 0;
-
-    const avgBackupCoverage =
-      domains.length > 0
-        ? Math.round(domains.reduce((sum, d) => sum + d.backupPct, 0) / domains.length)
         : 0;
 
     const sortedByCoverage = [...domains].sort((a, b) => b.coveragePct - a.coveragePct);
@@ -117,7 +86,6 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
       domainCount: domains.length,
       domains,
       avgCoverage,
-      avgBackupCoverage,
       highest,
       lowest
     };
@@ -138,7 +106,7 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
 
   return (
     <div className="space-y-4 mb-6 no-print">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Card 1: Skills at L2 */}
         <div
           onClick={() => onFilterClick && onFilterClick('ready')}
@@ -301,61 +269,14 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ skills, members, o
                 'Chưa có dữ liệu Domain'
               )}
             </span>
-            <span className="font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200/50 shrink-0">
-              Backup: {domainCoverageAnalysis.avgBackupCoverage}%
-            </span>
-          </div>
-        </div>
-
-        {/* Card 4: SPOF & Role Coverage */}
-        <div
-          onClick={() => onFilterClick && onFilterClick('spof')}
-          className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-2xs hover:shadow-xs transition-all hover:border-rose-300 cursor-pointer group flex flex-col justify-between"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-3 mb-2.5">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-200/70 group-hover:scale-105 transition-transform">
-                  <ShieldAlert className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900 group-hover:text-rose-700 transition-colors">
-                    Độ Phủ Vai Trò SME & Backup
-                  </h4>
-                  <p className="text-xs text-slate-500">Thống kê các cột Owner, Backup, SME từ file SharePoint</p>
-                </div>
-              </div>
-              <span className="text-xs font-bold text-rose-800 bg-rose-50 px-2.5 py-1 rounded-full border border-rose-200/80 shadow-2xs">
-                {spofCount} Thiếu Backup
-              </span>
-            </div>
-
-            <div className="flex items-baseline gap-2 mt-3">
-              <span className="text-3xl font-extrabold tracking-tight text-slate-900 font-mono">
-                {fullyCovered}
-              </span>
-              <span className="text-sm font-semibold text-slate-500">
-                / {totalSkills} kỹ năng có cả SME & Backup
-              </span>
-            </div>
-
-            <div className="mt-3.5">
-              <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden border border-slate-200/60">
-                <div
-                  className="bg-gradient-to-r from-emerald-500 via-amber-500 to-rose-500 h-full rounded-full transition-all duration-500"
-                  style={{ width: `${coveragePercentage}%` }}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-slate-500">
-              {spofCount} kỹ năng có Owner/SME nhưng trống Backup
-            </span>
-            <span className="font-semibold text-rose-700 group-hover:underline inline-flex items-center gap-1">
-              <span>Lọc kỹ năng SPOF</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+            <span className="truncate">
+              {domainCoverageAnalysis.lowest ? (
+                <>
+                  Thấp nhất: <strong className="text-slate-800 font-semibold">{domainCoverageAnalysis.lowest.domain}</strong> ({domainCoverageAnalysis.lowest.coveragePct}%)
+                </>
+              ) : (
+                ''
+              )}
             </span>
           </div>
         </div>

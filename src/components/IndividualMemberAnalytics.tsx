@@ -11,7 +11,6 @@ import {
 import {
   User,
   Radar,
-  ExternalLink,
   BookOpen,
   BarChart3,
   Target
@@ -82,10 +81,6 @@ export const IndividualMemberAnalytics: React.FC<IndividualMemberAnalyticsProps>
       };
     });
   }, [skills, selectedMember.name]);
-
-  const ownedSkills = useMemo(() => skills.filter(s => s.owner === selectedMember.name), [skills, selectedMember.name]);
-  const backupSkills = useMemo(() => skills.filter(s => s.backup === selectedMember.name), [skills, selectedMember.name]);
-  const smeSkills = useMemo(() => skills.filter(s => s.sme === selectedMember.name), [skills, selectedMember.name]);
 
   // Overall team average across evaluated cells only
   const teamOverallAvg = useMemo(() => {
@@ -295,7 +290,7 @@ export const IndividualMemberAnalytics: React.FC<IndividualMemberAnalyticsProps>
             </div>
           </div>
 
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center shrink-0">
+          <div className="grid grid-cols-3 gap-2 text-center shrink-0">
             <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-emerald-400/30 min-w-[78px]">
               <span className="text-[10px] uppercase font-bold text-emerald-200 block">Mức L2</span>
               <strong className="text-xl font-black text-emerald-400 tabular-nums block mt-0.5">
@@ -318,30 +313,6 @@ export const IndividualMemberAnalytics: React.FC<IndividualMemberAnalyticsProps>
                 {memberStats.l0Count}
               </strong>
               <span className="text-[9px] text-slate-300 truncate block">{defMap.L0.name}</span>
-            </div>
-
-            <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-white/15 min-w-[78px]">
-              <span className="text-[10px] uppercase font-bold text-slate-300 block">SME</span>
-              <strong className="text-xl font-black text-purple-300 tabular-nums block mt-0.5">
-                {smeSkills.length}
-              </strong>
-              <span className="text-[9px] text-slate-400">SharePoint</span>
-            </div>
-
-            <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-white/15 min-w-[78px]">
-              <span className="text-[10px] uppercase font-bold text-slate-300 block">Owner</span>
-              <strong className="text-xl font-black text-indigo-300 tabular-nums block mt-0.5">
-                {ownedSkills.length}
-              </strong>
-              <span className="text-[9px] text-slate-400">SharePoint</span>
-            </div>
-
-            <div className="bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-white/15 min-w-[78px]">
-              <span className="text-[10px] uppercase font-bold text-slate-300 block">Backup</span>
-              <strong className="text-xl font-black text-teal-300 tabular-nums block mt-0.5">
-                {backupSkills.length}
-              </strong>
-              <span className="text-[9px] text-slate-400">SharePoint</span>
             </div>
           </div>
         </div>
@@ -627,7 +598,7 @@ export const IndividualMemberAnalytics: React.FC<IndividualMemberAnalyticsProps>
               <span>Danh Sách Kỹ Năng Của {selectedMember.name} ({displayedSkills.length} / {skills.length})</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Hiển thị trực tiếp dữ liệu đánh giá, vai trò và minh chứng từ file SharePoint
+              Hiển thị trực tiếp dữ liệu đánh giá từ file SharePoint
             </p>
           </div>
 
@@ -650,10 +621,6 @@ export const IndividualMemberAnalytics: React.FC<IndividualMemberAnalyticsProps>
           {displayedSkills.map(s => {
             const def = s.level ? defMap[s.level] : null;
             const visualMeta = getLevelVisualMeta(s.level);
-            const isOwner = s.owner === selectedMember.name;
-            const isBackup = s.backup === selectedMember.name;
-            const isSme = s.sme === selectedMember.name;
-
             return (
               <div
                 key={s.id}
@@ -676,39 +643,9 @@ export const IndividualMemberAnalytics: React.FC<IndividualMemberAnalyticsProps>
                   )}
                 </div>
 
-                <div className="text-[10px] text-slate-500 mb-2 truncate">
+                <div className="text-[10px] text-slate-500 truncate">
                   Domain: <span className="font-semibold text-slate-700">{s.domain}</span>
                 </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 text-[10px] border-t border-slate-100 pt-1.5">
-                  {isSme && (
-                    <span className="px-1.5 py-0.2 rounded bg-purple-100 text-purple-800 font-bold border border-purple-200">
-                      SME
-                    </span>
-                  )}
-                  {isOwner && (
-                    <span className="px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-800 font-bold border border-indigo-200">
-                      Owner
-                    </span>
-                  )}
-                  {isBackup && (
-                    <span className="px-1.5 py-0.2 rounded bg-teal-100 text-teal-800 font-bold border border-teal-200">
-                      Backup
-                    </span>
-                  )}
-                  {!isSme && !isOwner && !isBackup && (
-                    <span className="text-slate-400 italic">Không giữ vai trò Owner/Backup/SME</span>
-                  )}
-                </div>
-
-                {(s.memberEvidence?.[selectedMember.name] || s.evidence) && (
-                  <div className="mt-2 text-[10px] text-indigo-700 bg-indigo-50/80 p-1.5 rounded border border-indigo-100 flex items-center justify-between">
-                    <span className="truncate">
-                      Minh chứng: {s.memberEvidence?.[selectedMember.name] || s.evidence}
-                    </span>
-                    <ExternalLink className="w-3 h-3 shrink-0 ml-1" />
-                  </div>
-                )}
               </div>
             );
           })}

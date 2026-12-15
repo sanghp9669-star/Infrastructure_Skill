@@ -385,15 +385,6 @@ export default function App() {
       case 'score_asc':
         sorted.sort((a, b) => getAvgScore(a) - getAvgScore(b));
         break;
-
-      case 'risk_spof_first':
-        sorted.sort((a, b) => {
-          const aRisk = !a.sme && !a.backup ? 3 : !a.backup ? 2 : !a.sme ? 1 : 0;
-          const bRisk = !b.sme && !b.backup ? 3 : !b.backup ? 2 : !b.sme ? 1 : 0;
-          if (bRisk !== aRisk) return bRisk - aRisk;
-          return a.domain.localeCompare(b.domain);
-        });
-        break;
     }
 
     setSkills(sorted);

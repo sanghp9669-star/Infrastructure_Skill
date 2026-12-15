@@ -77,9 +77,9 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
             showDomain: true,
             showSkill: true,
             members: members.map(m => m.name),
-            showOwner: true,
-            showBackup: true,
-            showSme: true,
+            showOwner: false,
+            showBackup: false,
+            showSme: false,
             showEvidence: false,
             showAvgScore: true,
             showL2Rate: false,
@@ -105,9 +105,9 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
             showDomain: true,
             showSkill: true,
             members: members.map(m => m.name),
-            showOwner: true,
-            showBackup: true,
-            showSme: true,
+            showOwner: false,
+            showBackup: false,
+            showSme: false,
             showEvidence: false,
             showAvgScore: true,
             showL2Rate: true,
@@ -134,9 +134,9 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
             showDomain: true,
             showSkill: true,
             members: members.map(m => m.name),
-            showOwner: true,
-            showBackup: true,
-            showSme: true,
+            showOwner: false,
+            showBackup: false,
+            showSme: false,
             showEvidence: false,
             showAvgScore: true,
             showL2Rate: false,
@@ -163,9 +163,9 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
             showDomain: true,
             showSkill: true,
             members: members.map(m => m.name),
-            showOwner: true,
-            showBackup: true,
-            showSme: true,
+            showOwner: false,
+            showBackup: false,
+            showSme: false,
             showEvidence: false,
             showAvgScore: true,
             showL2Rate: false,
@@ -192,9 +192,9 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
             showDomain: true,
             showSkill: true,
             members: members.map(m => m.name),
-            showOwner: true,
-            showBackup: true,
-            showSme: true,
+            showOwner: false,
+            showBackup: false,
+            showSme: false,
             showEvidence: false,
             showAvgScore: true,
             showL2Rate: false,
@@ -202,32 +202,6 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
           filterMode: 'all',
           showKpis: true,
           showCompetencyLegend: true,
-          showSignatures: true,
-        });
-        break;
-      }
-
-      case 'spof_risk': {
-        setConfig({
-          ...config,
-          departmentTitle: 'BÁO CÁO RỦI RO ĐỘ PHỦ: DANH MỤC KỸ NĂNG SPOF (THIẾU BACKUP)',
-          reportSubtitle: 'Báo Cáo Kiểm Toán & Đánh Giá An Toàn Vận Hành Kỹ Thuật',
-          selectedDomains: [...domains],
-          visibleColumns: {
-            showIndex: true,
-            showDomain: true,
-            showSkill: true,
-            members: members.map(m => m.name),
-            showOwner: true,
-            showBackup: true,
-            showSme: true,
-            showEvidence: false,
-            showAvgScore: true,
-            showL2Rate: false,
-          },
-          filterMode: 'spof_only',
-          showKpis: true,
-          showCompetencyLegend: false,
           showSignatures: true,
         });
         break;
@@ -244,10 +218,10 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
             showDomain: true,
             showSkill: true,
             members: members.map(m => m.name),
-            showOwner: true,
-            showBackup: true,
-            showSme: true,
-            showEvidence: true,
+            showOwner: false,
+            showBackup: false,
+            showSme: false,
+            showEvidence: false,
             showAvgScore: true,
             showL2Rate: true,
           },
@@ -528,19 +502,6 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
 
                   <button
                     type="button"
-                    onClick={() => applyPreset('spof_risk')}
-                    className="p-2.5 rounded-xl border border-amber-200 bg-amber-50/40 hover:bg-amber-100/50 hover:border-amber-400 text-left transition-all group"
-                  >
-                    <span className="text-[11px] font-bold text-amber-900 group-hover:text-amber-950 block truncate">
-                      ⚠️ Rủi Ro SPOF
-                    </span>
-                    <span className="text-[10px] text-amber-700 block mt-0.5 truncate">
-                      Chỉ kỹ năng thiếu Backup
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
                     onClick={() => applyPreset('ready_l2')}
                     className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40 hover:bg-emerald-100/50 hover:border-emerald-400 text-left transition-all group"
                   >
@@ -717,38 +678,11 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
                     </div>
                   </div>
 
-                  {/* Column Group 3: Roles & Metrics */}
+                  {/* Column Group 3: Metrics */}
                   <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-2">
                     <span className="text-[11px] font-bold text-slate-700 block uppercase tracking-wider pb-1 border-b border-slate-100">
-                      Vai Trò & Chỉ Số
+                      Chỉ Số Tổng Hợp
                     </span>
-                    <label className="flex items-center gap-2 text-xs text-slate-800 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={config.visibleColumns.showOwner}
-                        onChange={() => toggleColumn('showOwner')}
-                        className="rounded text-indigo-600 focus:ring-indigo-500"
-                      />
-                      <span>Người Phụ Trách (Owner)</span>
-                    </label>
-                    <label className="flex items-center gap-2 text-xs text-slate-800 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={config.visibleColumns.showBackup}
-                        onChange={() => toggleColumn('showBackup')}
-                        className="rounded text-indigo-600 focus:ring-indigo-500"
-                      />
-                      <span>Người Dự Phòng (Backup)</span>
-                    </label>
-                    <label className="flex items-center gap-2 text-xs text-slate-800 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={config.visibleColumns.showSme}
-                        onChange={() => toggleColumn('showSme')}
-                        className="rounded text-indigo-600 focus:ring-indigo-500"
-                      />
-                      <span>Chuyên Gia L2 (SME)</span>
-                    </label>
                     <label className="flex items-center gap-2 text-xs text-slate-800 cursor-pointer select-none">
                       <input
                         type="checkbox"
@@ -766,15 +700,6 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
                         className="rounded text-indigo-600 focus:ring-indigo-500"
                       />
                       <span>Tỷ Lệ Đạt Chuẩn L2 (%)</span>
-                    </label>
-                    <label className="flex items-center gap-2 text-xs text-slate-800 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={config.visibleColumns.showEvidence}
-                        onChange={() => toggleColumn('showEvidence')}
-                        className="rounded text-indigo-600 focus:ring-indigo-500"
-                      />
-                      <span>Minh Chứng / Link Bài Lab</span>
                     </label>
                   </div>
                 </div>
@@ -826,10 +751,8 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
                       className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
                     >
                       <option value="all">Toàn bộ kỹ năng thuộc domain đã chọn</option>
-                      <option value="spof_only">Chỉ kỹ năng có rủi ro SPOF (Chỉ 1 người phụ trách, thiếu Backup)</option>
-                      <option value="no_coverage_only">Chỉ kỹ năng Trống Phụ Trách (Chưa có cả SME lẫn Backup)</option>
                       <option value="ready_only">Chỉ kỹ năng Sẵn Sàng Triển Khai (Đã có nhân sự đạt L2)</option>
-                      <option value="deficit_only">Chỉ kỹ năng Chưa Có Nhân Sự Đạt L2 (Cần cấp bài Lab ngay)</option>
+                      <option value="deficit_only">Chỉ kỹ năng Chưa Có Nhân Sự Đạt L2 (Cần đào tạo thêm)</option>
                     </select>
                   </div>
 
