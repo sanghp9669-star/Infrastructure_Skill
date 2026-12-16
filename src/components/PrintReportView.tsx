@@ -12,6 +12,7 @@ import {
   getLevelVisualMeta,
   normalizeRating
 } from '../utils/competencyUtils';
+import { PrintChartsSection } from './PrintChartsSection';
 
 export const createDefaultPrintConfig = (members: TeamMember[], domains: string[]): PrintReportConfig => ({
   departmentTitle: 'BÁO CÁO MA TRẬN KỸ NĂNG ĐỘI NGŨ HẠ TẦNG (SKILL MATRIX)',
@@ -32,6 +33,8 @@ export const createDefaultPrintConfig = (members: TeamMember[], domains: string[
   },
   showKpis: true,
   showCompetencyLegend: true,
+  showCharts: true,
+  showMemberRadar: true,
   showSignatures: true,
   filterMode: 'all'
 });
@@ -243,6 +246,18 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
           })}
           <span className="text-slate-500 italic">—: Ô trống chưa đánh giá</span>
         </div>
+      )}
+
+      {/* Analytical SVG Charts & Per-Member Radar */}
+      {(effectiveConfig.showCharts !== false || effectiveConfig.showMemberRadar !== false) && (
+        <PrintChartsSection
+          skills={reportSkills}
+          members={activeMembers}
+          allMembers={members}
+          defMap={defMap}
+          showSummaryCharts={effectiveConfig.showCharts !== false}
+          showMemberRadar={effectiveConfig.showMemberRadar !== false}
+        />
       )}
 
       {/* Full Matrix Table for Printing */}

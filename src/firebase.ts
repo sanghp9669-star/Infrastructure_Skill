@@ -32,14 +32,42 @@ import {
   type QueryDocumentSnapshot,
   type DocumentData
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import baseFirebaseConfig from '../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+function pickEnv(val: unknown, fallback: string): string {
+  return typeof val === 'string' && val.trim() ? val.trim() : fallback;
+}
+
+export const activeFirebaseConfig = {
+  apiKey: pickEnv(import.meta.env.VITE_FIREBASE_API_KEY, baseFirebaseConfig.apiKey),
+  authDomain: pickEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN, baseFirebaseConfig.authDomain),
+  projectId: pickEnv(import.meta.env.VITE_FIREBASE_PROJECT_ID, baseFirebaseConfig.projectId),
+  appId: pickEnv(import.meta.env.VITE_FIREBASE_APP_ID, baseFirebaseConfig.appId),
+  storageBucket: pickEnv(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET, baseFirebaseConfig.storageBucket),
+  messagingSenderId: pickEnv(
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    baseFirebaseConfig.messagingSenderId
+  ),
+  measurementId: pickEnv(
+    import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
+    baseFirebaseConfig.measurementId || ''
+  ),
+  firestoreDatabaseId: pickEnv(
+    import.meta.env.VITE_FIREBASE_DATABASE_ID,
+    baseFirebaseConfig.firestoreDatabaseId || ''
+  )
+};
+
+const app = initializeApp(activeFirebaseConfig);
 
 export const auth = getAuth(app);
-export const db = initializeFirestore(app, {
-  experimentalForceLongPolling: true,
-}, firebaseConfig.firestoreDatabaseId || undefined);
+export const db = initializeFirestore(
+  app,
+  {
+    experimentalForceLongPolling: true
+  },
+  activeFirebaseConfig.firestoreDatabaseId || undefined
+);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 

@@ -65,6 +65,11 @@
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+
+  svg {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }
 
 @media screen {

@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AuthUser } from '../types/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
 import {
+  activeFirebaseConfig,
   auth,
   getRedirectResult,
   googleProvider,
@@ -65,16 +65,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [copiedHost, setCopiedHost] = useState<boolean>(false);
   const [offerRedirectFallback, setOfferRedirectFallback] = useState<boolean>(false);
   const [googleNotice, setGoogleNotice] = useState<GoogleStatusNotice | null>(null);
+  const [googleAuthMode, setGoogleAuthMode] = useState<'oauth2' | 'firebase'>('firebase');
+  const [serverRedirectUri, setServerRedirectUri] = useState<string>('');
 
-  const exchangeGoogleIdToken = useCallback(
-    async (idToken: string) => {
-      const res = await fetch('/api/auth/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken })
-      });
+  const popupRef = useRef<Window | null>(null);
+  const popupPollRef = useRef<number | null>(null);
+  const handoffHandledRef = useRef<boolean>(false);
 
-      const rawText = await res.text();
+  const stopPopupPolling = useCallback(() => {
+    if (popupPollRef.current !== null) {
+      window.clearInterval(popupPollRef.current);
+      popupPollRef.current = null;
+    }
+  }, []);
+
+  const handleGoogleApiResponse = useCallback(
+    async (res: Response, rawText: string, endpointLabel: string) => {
       let data: any = null;
       try {
         data = rawText ? JSON.parse(rawText) : null;
@@ -105,7 +111,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
       if (!data && rawText.trim().startsWith('<')) {
         setError(
-          `Máy chủ / Reverse Proxy trả về trang lỗi HTML (HTTP ${res.status}) tại /api/auth/google. Vui lòng kiểm tra cấu hình proxy cho đường dẫn /api/*.`
+          `Máy chủ / Reverse Proxy trả về trang lỗi HTML (HTTP ${res.status}) tại ${endpointLabel}. Vui lòng kiểm tra cấu hình proxy cho đường dẫn /api/* và /auth/google/callback.`
         );
         return;
       }
@@ -118,7 +124,106 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     [needsSetup, onAuthSuccess]
   );
 
-  // Complete Google redirect flow if user used the popup-blocked redirect fallback
+  const exchangeGoogleIdToken = useCallback(
+    async (idToken: string) => {
+      const res = await fetch('/api/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken })
+      });
+      const rawText = await res.text();
+      await handleGoogleApiResponse(res, rawText, '/api/auth/google');
+    },
+    [handleGoogleApiResponse]
+  );
+
+  const exchangeOAuthHandoff = useCallback(
+    async (handoffCode: string) => {
+      try {
+        const res = await fetch('/api/auth/google/exchange-handoff', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ handoffCode })
+        });
+        const rawText = await res.text();
+        await handleGoogleApiResponse(res, rawText, '/api/auth/google/exchange-handoff');
+      } catch {
+        setError('Lỗi kết nối máy chủ khi hoàn tất xác thực Google OAuth.');
+      } finally {
+        setIsGoogleLoading(false);
+      }
+    },
+    [handleGoogleApiResponse]
+  );
+
+  // Fetch server Google auth mode + handle ?oauth_handoff=... redirect completion
+  useEffect(() => {
+    let cancelled = false;
+
+    fetch('/api/auth/status', { cache: 'no-store' })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (cancelled || !data) return;
+        if (data.googleAuthMode === 'oauth2' || data.googleAuthMode === 'firebase') {
+          setGoogleAuthMode(data.googleAuthMode);
+        }
+        if (typeof data.googleOAuthRedirectUri === 'string') {
+          setServerRedirectUri(data.googleOAuthRedirectUri);
+        }
+      })
+      .catch(() => {
+        // Fallback to Firebase mode metadata if status check temporarily fails
+      });
+
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      const handoffCode = url.searchParams.get('oauth_handoff');
+      if (handoffCode) {
+        url.searchParams.delete('oauth_handoff');
+        const cleanPath = `${url.pathname}${url.search}${url.hash}`;
+        window.history.replaceState({}, document.title, cleanPath || '/');
+        setIsGoogleLoading(true);
+        exchangeOAuthHandoff(handoffCode);
+      }
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [exchangeOAuthHandoff]);
+
+  // Listen for Google OAuth2 popup postMessage handoff (strict same-origin verification)
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      if (typeof window === 'undefined' || event.origin !== window.location.origin) {
+        return;
+      }
+      const payload = event.data;
+      if (!payload || payload.type !== 'GOOGLE_OAUTH_HANDOFF' || typeof payload.handoffCode !== 'string') {
+        return;
+      }
+      handoffHandledRef.current = true;
+      stopPopupPolling();
+      if (popupRef.current && !popupRef.current.closed) {
+        try {
+          popupRef.current.close();
+        } catch {
+          // ignore
+        }
+      }
+      popupRef.current = null;
+      setIsGoogleLoading(true);
+      exchangeOAuthHandoff(payload.handoffCode);
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      stopPopupPolling();
+    };
+  }, [exchangeOAuthHandoff, stopPopupPolling]);
+
+  // Complete Firebase Google redirect flow if user used the popup-blocked redirect fallback
   useEffect(() => {
     let cancelled = false;
     async function checkRedirectResult() {
@@ -301,8 +406,89 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setUnauthorizedHost('');
     setOfferRedirectFallback(false);
     setGoogleNotice(null);
-    setIsGoogleLoading(true);
 
+    const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+    const isRawIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(currentHost) && currentHost !== '127.0.0.1';
+    const isInsecureHttp =
+      typeof window !== 'undefined' &&
+      window.location.protocol === 'http:' &&
+      currentHost !== 'localhost' &&
+      currentHost !== '127.0.0.1';
+
+    if (googleAuthMode === 'oauth2') {
+      if (isRawIp || isInsecureHttp) {
+        setUnauthorizedHost(currentHost);
+        setError(
+          `Google OAuth 2.0 không cho phép truy cập qua ${isRawIp ? `địa chỉ IP trực tiếp (${currentHost})` : 'HTTP không mã hóa'}. Vui lòng gắn tên miền HTTPS (vd: https://skills.company.com) cho máy chủ thật.`
+        );
+        return;
+      }
+
+      setIsGoogleLoading(true);
+      handoffHandledRef.current = false;
+      stopPopupPolling();
+
+      // Open popup synchronously inside click event before async fetch to avoid popup blockers
+      const popup = window.open(
+        'about:blank',
+        'google_oauth_popup',
+        'width=520,height=640,scrollbars=yes,resizable=yes'
+      );
+
+      if (!popup || popup.closed || typeof popup.closed === 'undefined') {
+        try {
+          const res = await fetch('/api/auth/google/url?mode=redirect', { cache: 'no-store' });
+          const data = await res.json();
+          if (!res.ok || !data?.url) {
+            setError(data?.error || 'Không thể khởi tạo phiên đăng nhập Google OAuth.');
+            setIsGoogleLoading(false);
+            return;
+          }
+          window.location.assign(data.url);
+        } catch {
+          setError('Lỗi kết nối máy chủ khi tạo liên kết đăng nhập Google.');
+          setIsGoogleLoading(false);
+        }
+        return;
+      }
+
+      popupRef.current = popup;
+      try {
+        const res = await fetch('/api/auth/google/url?mode=popup', { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok || !data?.url) {
+          popup.close();
+          popupRef.current = null;
+          setError(data?.error || 'Không thể khởi tạo phiên đăng nhập Google OAuth.');
+          setIsGoogleLoading(false);
+          return;
+        }
+        if (data.redirectUri) {
+          setServerRedirectUri(data.redirectUri);
+        }
+        popup.location.href = data.url;
+        popupPollRef.current = window.setInterval(() => {
+          if (!popupRef.current || popupRef.current.closed) {
+            stopPopupPolling();
+            popupRef.current = null;
+            if (!handoffHandledRef.current) {
+              setIsGoogleLoading(false);
+            }
+          }
+        }, 400);
+      } catch {
+        if (popupRef.current && !popupRef.current.closed) {
+          popupRef.current.close();
+        }
+        popupRef.current = null;
+        setError('Lỗi kết nối máy chủ khi tạo liên kết đăng nhập Google.');
+        setIsGoogleLoading(false);
+      }
+      return;
+    }
+
+    // Fallback mode: Firebase Client Google Sign-In
+    setIsGoogleLoading(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const idToken = await cred.user.getIdToken();
@@ -318,6 +504,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setError('');
     setOfferRedirectFallback(false);
     setIsGoogleLoading(true);
+    if (googleAuthMode === 'oauth2') {
+      try {
+        const res = await fetch('/api/auth/google/url?mode=redirect', { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok || !data?.url) {
+          setError(data?.error || 'Không thể chuyển hướng tới Google OAuth.');
+          setIsGoogleLoading(false);
+          return;
+        }
+        window.location.assign(data.url);
+      } catch {
+        setError('Lỗi kết nối máy chủ khi chuyển hướng đăng nhập Google.');
+        setIsGoogleLoading(false);
+      }
+      return;
+    }
     try {
       await signInWithRedirect(auth, googleProvider);
     } catch (err: any) {
@@ -326,10 +528,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
-  const handleCopyHost = async () => {
-    if (!unauthorizedHost || typeof navigator === 'undefined' || !navigator.clipboard) return;
+  const handleCopyValue = async (value: string) => {
+    if (!value || typeof navigator === 'undefined' || !navigator.clipboard) return;
     try {
-      await navigator.clipboard.writeText(unauthorizedHost);
+      await navigator.clipboard.writeText(value);
       setCopiedHost(true);
       setTimeout(() => setCopiedHost(false), 2000);
     } catch {
@@ -338,7 +540,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   };
 
   const busy = isSubmitting || isGoogleLoading;
-  const firebaseAuthSettingsUrl = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
+  const isManagedStarterProject = activeFirebaseConfig.projectId.startsWith('gen-lang-client-');
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const effectiveRedirectUri = serverRedirectUri || (currentOrigin ? `${currentOrigin}/auth/google/callback` : '/auth/google/callback');
+  const isRawIpHost = /^\d{1,3}(\.\d{1,3}){3}$/.test(unauthorizedHost) && unauthorizedHost !== '127.0.0.1';
 
   const renderGoogleNoticesAndErrors = () => (
     <>
@@ -406,34 +611,43 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           {unauthorizedHost && (
             <div className="p-2.5 rounded-lg bg-white border border-rose-200 space-y-2 text-[11px] text-slate-700">
               <p className="font-semibold text-slate-900">
-                Hướng dẫn khắc phục trên server thật:
+                Cấu hình để Google Login hoạt động trên Production server:
               </p>
-              <ol className="list-decimal pl-4 space-y-1">
+              <ol className="list-decimal pl-4 space-y-1.5">
+                {isRawIpHost && (
+                  <li>
+                    Google không hỗ trợ IP trực tiếp (<code className="font-mono">{unauthorizedHost}</code>). Hãy trỏ một tên miền nội bộ hoặc tên miền thật chạy <strong>HTTPS</strong> (vd: <code className="font-mono">https://skills.company.com</code>) qua Nginx reverse proxy.
+                  </li>
+                )}
                 <li>
-                  Sao chép tên miền máy chủ:
-                  <span className="inline-flex items-center gap-1 ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[11px] text-slate-900">
-                    {unauthorizedHost}
-                    <button
-                      type="button"
-                      onClick={handleCopyHost}
-                      className="text-indigo-600 hover:text-indigo-800 cursor-pointer"
-                      title="Sao chép tên miền"
-                    >
-                      {copiedHost ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                    </button>
-                  </span>
-                </li>
-                <li>
-                  Mở <strong>Authorized domains</strong> trong Firebase Console và thêm tên miền trên.
+                  {isManagedStarterProject
+                    ? 'Firebase mặc định của AI Studio không cho phép thêm domain ngoài. Khuyến nghị dùng Google OAuth 2.0 trong Google Cloud Console (điền GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET vào .env):'
+                    : 'Thêm Origin & Redirect URI vào Google Cloud Console (hoặc Authorized domains trong Firebase Console):'}
+                  <div className="mt-1 space-y-1">
+                    <div className="flex items-center justify-between gap-1 px-2 py-1 rounded bg-slate-100 font-mono text-[10px] text-slate-900">
+                      <span className="truncate">Origin: {currentOrigin || unauthorizedHost}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyValue(currentOrigin || unauthorizedHost)}
+                        className="text-indigo-600 hover:text-indigo-800 shrink-0 cursor-pointer"
+                        title="Sao chép Origin"
+                      >
+                        {copiedHost ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      </button>
+                    </div>
+                    <div className="px-2 py-1 rounded bg-slate-100 font-mono text-[10px] text-slate-900 break-all">
+                      Redirect URI: {effectiveRedirectUri}
+                    </div>
+                  </div>
                 </li>
               </ol>
               <a
-                href={firebaseAuthSettingsUrl}
+                href="https://console.cloud.google.com/apis/credentials"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:text-indigo-800 underline"
               >
-                <span>Mở Firebase Authentication Settings</span>
+                <span>Mở Google Cloud Console → Credentials</span>
                 <ExternalLink className="w-3 h-3" />
               </a>
             </div>

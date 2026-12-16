@@ -87,6 +87,8 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
           filterMode: 'all',
           showKpis: true,
           showCompetencyLegend: true,
+          showCharts: true,
+          showMemberRadar: true,
           showSignatures: true,
         });
         break;
@@ -115,6 +117,8 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
           filterMode: 'all',
           showKpis: true,
           showCompetencyLegend: true,
+          showCharts: true,
+          showMemberRadar: true,
           showSignatures: true,
         });
         break;
@@ -144,6 +148,8 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
           filterMode: 'all',
           showKpis: true,
           showCompetencyLegend: true,
+          showCharts: true,
+          showMemberRadar: true,
           showSignatures: true,
         });
         break;
@@ -173,6 +179,8 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
           filterMode: 'all',
           showKpis: true,
           showCompetencyLegend: true,
+          showCharts: true,
+          showMemberRadar: true,
           showSignatures: true,
         });
         break;
@@ -202,6 +210,8 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
           filterMode: 'all',
           showKpis: true,
           showCompetencyLegend: true,
+          showCharts: true,
+          showMemberRadar: true,
           showSignatures: true,
         });
         break;
@@ -228,6 +238,8 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
           filterMode: 'ready_only',
           showKpis: true,
           showCompetencyLegend: true,
+          showCharts: true,
+          showMemberRadar: true,
           showSignatures: true,
         });
         break;
@@ -795,6 +807,26 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
                   <label className="flex items-center gap-2 cursor-pointer select-none font-medium text-slate-800">
                     <input
                       type="checkbox"
+                      checked={config.showCharts !== false}
+                      onChange={e => setConfig({ ...config, showCharts: e.target.checked })}
+                      className="rounded text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>Hiện Biểu Đồ Tổng Quan (Tròn, Thành viên & Domain)</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer select-none font-medium text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={config.showMemberRadar !== false}
+                      onChange={e => setConfig({ ...config, showMemberRadar: e.target.checked })}
+                      className="rounded text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>Hiện Biểu Đồ Radar Thành Viên vs Mặt Bằng Team</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer select-none font-medium text-slate-800">
+                    <input
+                      type="checkbox"
                       checked={config.showSignatures}
                       onChange={e => setConfig({ ...config, showSignatures: e.target.checked })}
                       className="rounded text-indigo-600 focus:ring-indigo-500"
@@ -811,7 +843,7 @@ export const PrintCustomizationModal: React.FC<PrintCustomizationModalProps> = (
                 <div className="flex items-center gap-2 text-indigo-900">
                   <Info className="w-4 h-4 text-indigo-600 shrink-0" />
                   <span>
-                    Bản xem trước phản ánh chính xác cấu trúc trang in A4 Landscape (Bao gồm {selectedSkillsCount} kỹ năng trong {config.selectedDomains.length} domain và {totalSelectedColumns} cột dữ liệu).
+                    Bản xem trước phản ánh chính xác cấu trúc trang in A4 Landscape (Bao gồm {selectedSkillsCount} kỹ năng trong {config.selectedDomains.length} domain, {totalSelectedColumns} cột dữ liệu{config.showCharts !== false || config.showMemberRadar !== false ? ' và biểu đồ phân tích' : ''}).
                   </span>
                 </div>
                 <button

@@ -101,6 +101,8 @@ export interface PrintReportConfig {
   };
   showKpis: boolean;
   showCompetencyLegend: boolean;
+  showCharts?: boolean;
+  showMemberRadar?: boolean;
   showSignatures: boolean;
   filterMode: 'all' | 'spof_only' | 'no_coverage_only' | 'ready_only' | 'deficit_only';
 }

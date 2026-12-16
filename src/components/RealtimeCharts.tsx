@@ -92,6 +92,8 @@ export const RealtimeCharts: React.FC<RealtimeChartsProps> = ({
         filterMode: 'all',
         showKpis: true,
         showCompetencyLegend: true,
+        showCharts: true,
+        showMemberRadar: true,
         showSignatures: true
       });
     } else {
@@ -115,6 +117,8 @@ export const RealtimeCharts: React.FC<RealtimeChartsProps> = ({
         filterMode: 'all',
         showKpis: true,
         showCompetencyLegend: true,
+        showCharts: true,
+        showMemberRadar: true,
         showSignatures: true
       });
     }
