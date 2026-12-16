@@ -29,8 +29,19 @@ import { ENTERPRISE_STACK_ORDER, SortOrganizeModal, SortStrategy } from './compo
 import { HeatmapConfigModal, DEFAULT_HEATMAP_CONFIG } from './components/HeatmapConfigModal';
 import { PrintReportView, createDefaultPrintConfig } from './components/PrintReportView';
 import { PrintCustomizationModal } from './components/PrintCustomizationModal';
+import { AdminPage } from './components/AdminPage';
+import { LoginPage } from './components/LoginPage';
+import { ChangePasswordModal } from './components/ChangePasswordModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { AuthUser, canExportOrSync } from './types/auth';
 import { exportSkillsToCSV, exportSkillsToExcel } from './utils/exportUtils';
+import { recordPageAccess } from './utils/accessLogger';
 import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, X } from 'lucide-react';
+
+const normalizePath = (path: string): string => {
+  const trimmed = (path || '/').replace(/\/+$/, '');
+  return trimmed || '/';
+};
 
 const AVATAR_PALETTE = [
   'from-blue-600 to-indigo-700',
@@ -44,6 +55,101 @@ const AVATAR_PALETTE = [
 ];
 
 export default function App() {
+  const [currentPath, setCurrentPath] = useState<string>(() =>
+    normalizePath(window.location.pathname)
+  );
+
+  // Global in-memory auth state (never stored in localStorage/sessionStorage)
+  const [authStatusLoading, setAuthStatusLoading] = useState<boolean>(true);
+  const [needsSetup, setNeedsSetup] = useState<boolean>(false);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [authNotice, setAuthNotice] = useState<string>('');
+
+  // Sync browser Back/Forward navigation
+  useEffect(() => {
+    const handlePopState = () => {
+      setCurrentPath(normalizePath(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigateTo = useCallback((targetPath: string) => {
+    const next = normalizePath(targetPath);
+    if (normalizePath(window.location.pathname) !== next) {
+      window.history.pushState({}, '', next);
+    }
+    setCurrentPath(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // Check whether first-run Super Admin setup is required
+  useEffect(() => {
+    let cancelled = false;
+    async function checkAuthStatus() {
+      try {
+        const res = await fetch('/api/auth/status', { cache: 'no-store' });
+        const data = await res.json();
+        if (!cancelled && res.ok && data.success) {
+          setNeedsSetup(Boolean(data.needsSetup));
+        }
+      } catch {
+        // ignore
+      } finally {
+        if (!cancelled) setAuthStatusLoading(false);
+      }
+    }
+    checkAuthStatus();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Automatically record website access (IP, timestamp, path, browser/OS/device) to Firebase Firestore & server
+  useEffect(() => {
+    recordPageAccess(currentPath, authToken);
+  }, [currentPath, authToken]);
+
+  const handleAuthSuccess = useCallback(
+    (token: string, user: AuthUser) => {
+      setAuthToken(token);
+      setCurrentUser(user);
+      setNeedsSetup(false);
+      setAuthNotice('');
+      if (currentPath === '/login') {
+        navigateTo('/');
+      }
+    },
+    [currentPath, navigateTo]
+  );
+
+  const handleSessionExpired = useCallback(() => {
+    setAuthToken(null);
+    setCurrentUser(null);
+    setIsChangePasswordModalOpen(false);
+    setAuthNotice('Phiên đăng nhập đã hết hạn hoặc tài khoản vừa bị thay đổi. Vui lòng đăng nhập lại.');
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    const tokenToRevoke = authToken;
+    setAuthToken(null);
+    setCurrentUser(null);
+    setIsChangePasswordModalOpen(false);
+    setAuthNotice('');
+    if (tokenToRevoke) {
+      try {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${tokenToRevoke}` }
+        });
+      } catch {
+        // ignore
+      }
+    }
+    navigateTo('/login');
+  }, [authToken, navigateTo]);
+
   // Ensure permanent light theme mode and clear any legacy mock/custom localStorage caches
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'light');
@@ -69,6 +175,7 @@ export default function App() {
   const [isCompetencyModalOpen, setIsCompetencyModalOpen] = useState<boolean>(false);
   const [syncToast, setSyncToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [isSortModalOpen, setIsSortModalOpen] = useState<boolean>(false);
+  const [isChangePasswordModalOpen, setIsChangePasswordModalOpen] = useState<boolean>(false);
   const [selectedProfileMember, setSelectedProfileMember] = useState<TeamMember | null>(null);
 
   const showToast = useCallback((message: string, type: 'success' | 'error' = 'success', durationMs = 5000) => {
@@ -283,10 +390,22 @@ export default function App() {
     []
   );
 
-  // Fetch initial matrix strictly from server-side SharePoint cache
+  // Fetch initial matrix strictly from server-side SharePoint cache (authenticated)
   const fetchBackendData = useCallback(async () => {
+    if (!authToken) {
+      setIsLoadingMatrix(false);
+      return;
+    }
+    setIsLoadingMatrix(true);
     try {
-      const res = await fetch('/api/matrix');
+      const res = await fetch('/api/matrix', {
+        headers: { Authorization: `Bearer ${authToken}` },
+        cache: 'no-store'
+      });
+      if (res.status === 401) {
+        handleSessionExpired();
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         if (data.state) {
@@ -302,11 +421,13 @@ export default function App() {
     } finally {
       setIsLoadingMatrix(false);
     }
-  }, [updateSkillsAndMembersFromSync]);
+  }, [authToken, handleSessionExpired, updateSkillsAndMembersFromSync]);
 
   useEffect(() => {
-    fetchBackendData();
-  }, [fetchBackendData]);
+    if (authToken) {
+      fetchBackendData();
+    }
+  }, [authToken, fetchBackendData]);
 
   const formatSyncToast = (data: ManualSyncResult, fallbackMsg: string) => {
     const baseMsg = data.message || fallbackMsg;
@@ -320,16 +441,23 @@ export default function App() {
     return memberNotes.length > 0 ? `${baseMsg} (${memberNotes.join(' · ')})` : baseMsg;
   };
 
-  // One-click pull update from pre-configured SharePoint source
+  // One-click pull update from pre-configured SharePoint source (Manager+)
   const handleOneClickUpdate = async (): Promise<void> => {
-    if (isSyncing) return;
+    if (isSyncing || !authToken) return;
     setIsSyncing(true);
     try {
       const res = await fetch('/api/manual-sync', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`
+        },
         body: JSON.stringify({ force: true })
       });
+      if (res.status === 401) {
+        handleSessionExpired();
+        return;
+      }
       const data: ManualSyncResult = await res.json();
       if (data.success && Array.isArray(data.skills)) {
         const compDefs = data.competencyDefinitions || (data as any).state?.competencyDefinitions || [];
@@ -479,11 +607,56 @@ export default function App() {
     }
   };
 
+  if (authStatusLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-700 font-sans">
+        <div className="text-center space-y-3">
+          <Loader2 className="w-8 h-8 text-indigo-600 animate-spin mx-auto" />
+          <p className="text-xs font-semibold text-slate-600">Đang kiểm tra trạng thái hệ thống...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authToken || !currentUser || currentPath === '/login') {
+    return (
+      <ErrorBoundary onResetHome={() => navigateTo('/')}>
+        <LoginPage
+          needsSetup={needsSetup}
+          initialError={authNotice}
+          onAuthSuccess={handleAuthSuccess}
+        />
+      </ErrorBoundary>
+    );
+  }
+
+  if (currentPath === '/admin') {
+    return (
+      <ErrorBoundary onResetHome={() => navigateTo('/')}>
+        <AdminPage
+          authToken={authToken}
+          currentUser={currentUser}
+          onUserUpdated={setCurrentUser}
+          onAuthRefreshed={(newToken, updatedUser) => {
+            setAuthToken(newToken);
+            setCurrentUser(updatedUser);
+          }}
+          onNavigateHome={() => navigateTo('/')}
+          onLogout={handleLogout}
+          onSessionExpired={handleSessionExpired}
+        />
+      </ErrorBoundary>
+    );
+  }
+
+  const allowEmptyStateUpdate = canExportOrSync(currentUser.role);
+
   return (
-    <div
-      data-theme="light"
-      className="min-h-screen flex flex-col font-sans bg-slate-50 text-slate-900 transition-colors duration-150"
-    >
+    <ErrorBoundary onResetHome={() => navigateTo('/')}>
+      <div
+        data-theme="light"
+        className="min-h-screen flex flex-col font-sans bg-slate-50 text-slate-900 transition-colors duration-150"
+      >
       {/* Toast Notification Banner */}
       {syncToast && (
         <div
@@ -523,6 +696,10 @@ export default function App() {
         lastSyncTime={syncState?.lastSyncTime}
         onUpdateFromSharePoint={handleOneClickUpdate}
         onOpenCompetencyModal={() => setIsCompetencyModalOpen(true)}
+        onOpenAdmin={() => navigateTo('/admin')}
+        onOpenChangePassword={() => setIsChangePasswordModalOpen(true)}
+        currentUser={currentUser}
+        onLogout={handleLogout}
       />
 
       {/* 2. Main Content Container */}
@@ -540,18 +717,20 @@ export default function App() {
             <div className="space-y-1">
               <h2 className="text-base font-bold text-slate-900">Chưa có dữ liệu đồng bộ từ file SharePoint</h2>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Hệ thống chỉ hiển thị dữ liệu thực tế từ file Excel SharePoint đã khai báo sẵn. Nhấn Update để tự động tải danh sách kỹ năng và thành viên.
+                Hệ thống chỉ hiển thị dữ liệu thực tế từ file Excel SharePoint đã khai báo sẵn.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleOneClickUpdate}
-              disabled={isSyncing}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg shadow-xs cursor-pointer"
-            >
-              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>{isSyncing ? 'Đang Update...' : 'Update'}</span>
-            </button>
+            {allowEmptyStateUpdate && (
+              <button
+                type="button"
+                onClick={handleOneClickUpdate}
+                disabled={isSyncing}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg shadow-xs cursor-pointer"
+              >
+                <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+                <span>{isSyncing ? 'Đang Update...' : 'Update'}</span>
+              </button>
+            )}
           </div>
         ) : (
           <>
@@ -595,7 +774,7 @@ export default function App() {
                 skills={skills}
                 members={members}
                 competencyDefs={competencyDefs}
-                onOpenPrintModal={handleOpenPrintModal}
+                onOpenPrintModal={allowEmptyStateUpdate ? handleOpenPrintModal : undefined}
               />
             )}
           </>
@@ -664,6 +843,19 @@ export default function App() {
         onPrint={handleExecutePrint}
       />
 
+      <ChangePasswordModal
+        isOpen={isChangePasswordModalOpen}
+        onClose={() => setIsChangePasswordModalOpen(false)}
+        authToken={authToken}
+        currentUser={currentUser}
+        onSessionExpired={handleSessionExpired}
+        onAuthRefreshed={(newToken, updatedUser) => {
+          setAuthToken(newToken);
+          setCurrentUser(updatedUser);
+        }}
+        onSuccess={(msg) => showToast(msg, 'success', 4000)}
+      />
+
       {/* 5. Print-Only Report Container */}
       <PrintReportView
         skills={skills}
@@ -671,6 +863,7 @@ export default function App() {
         competencyDefs={competencyDefs}
         config={printConfig}
       />
-    </div>
+      </div>
+    </ErrorBoundary>
   );
 }

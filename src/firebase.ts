@@ -18,7 +18,17 @@ import {
   deleteDoc, 
   collection, 
   getDocFromServer,
-  onSnapshot
+  onSnapshot,
+  query,
+  orderBy,
+  limit,
+  startAfter,
+  where,
+  serverTimestamp,
+  Timestamp,
+  getCountFromServer,
+  type QueryDocumentSnapshot,
+  type DocumentData
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -102,5 +112,15 @@ export {
   updateDoc,
   deleteDoc,
   collection,
-  onSnapshot
+  onSnapshot,
+  query,
+  orderBy,
+  limit,
+  startAfter,
+  where,
+  serverTimestamp,
+  Timestamp,
+  getCountFromServer,
+  type QueryDocumentSnapshot,
+  type DocumentData
 };

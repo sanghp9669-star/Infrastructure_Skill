@@ -2,22 +2,33 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Default deny catch-all
+    // Global default deny catch-all
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // Helper functions
+    // Core helper primitives
     function isSignedIn() {
       return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'sanghp9669@gmail.com'
+      );
+    }
+
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function incoming() {
@@ -31,46 +42,135 @@ service cloud.firestore {
     // SkillItem validation
     function isValidSkill(data) {
       return data.keys().hasAll(['id', 'domain', 'skill']) &&
+        data.keys().hasOnly(['id', 'domain', 'skill', 'owner', 'backup', 'sme', 'evidence', 'ratings']) &&
         data.id is number &&
         data.domain is string && data.domain.size() <= 200 &&
-        data.skill is string && data.skill.size() <= 200;
+        data.skill is string && data.skill.size() <= 200 &&
+        (!('owner' in data) || (data.owner is string && data.owner.size() <= 100)) &&
+        (!('backup' in data) || (data.backup is string && data.backup.size() <= 100)) &&
+        (!('sme' in data) || (data.sme is string && data.sme.size() <= 100)) &&
+        (!('evidence' in data) || (data.evidence is string && data.evidence.size() <= 1000)) &&
+        (!('ratings' in data) || data.ratings is map);
     }
 
     // UserProfile validation
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'displayName', 'email']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'role', 'updatedAt']) &&
         data.uid is string && data.uid.size() <= 128 &&
         data.displayName is string && data.displayName.size() <= 150 &&
-        data.email is string && data.email.size() <= 150;
+        data.email is string && data.email.size() <= 150 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+        (!('role' in data) || (data.role is string && data.role in ['engineer', 'lead', 'manager'] && data.role.size() <= 50)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
     // AuditLog validation
     function isValidAuditLog(data) {
       return data.keys().hasAll(['id', 'timestamp', 'performedBy']) &&
+        data.keys().hasOnly(['id', 'timestamp', 'memberName', 'skillId', 'skillName', 'domain', 'oldValue', 'newValue', 'changeType', 'performedBy', 'notes']) &&
         data.id is string && data.id.size() <= 128 &&
-        data.timestamp is string &&
-        data.performedBy is string && data.performedBy.size() <= 100;
+        data.timestamp is string && data.timestamp.size() <= 64 &&
+        data.performedBy is string && data.performedBy.size() <= 100 &&
+        (!('memberName' in data) || (data.memberName is string && data.memberName.size() <= 100)) &&
+        (!('skillId' in data) || data.skillId is number) &&
+        (!('skillName' in data) || (data.skillName is string && data.skillName.size() <= 200)) &&
+        (!('domain' in data) || (data.domain is string && data.domain.size() <= 200)) &&
+        (!('oldValue' in data) || (data.oldValue is string && data.oldValue.size() <= 100)) &&
+        (!('newValue' in data) || (data.newValue is string && data.newValue.size() <= 100)) &&
+        (!('changeType' in data) || (data.changeType is string && data.changeType.size() <= 50)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500));
+    }
+
+    // AdminUser validation
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedAt', 'grantedBy']) &&
+        data.uid is string && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() <= 150 &&
+        data.grantedAt is string && data.grantedAt.size() <= 64 &&
+        (!('grantedBy' in data) || (data.grantedBy is string && data.grantedBy.size() <= 128));
+    }
+
+    // AccessLog validation (strict schema, bounded strings, anti-spoofing, server timestamp)
+    function isValidAccessLog(data, logId) {
+      return data.keys().hasAll([
+          'id', 'ip', 'path', 'userAgent', 'browser', 'os', 'deviceType',
+          'language', 'screenResolution', 'timezone', 'referrer',
+          'sessionId', 'visitorUid', 'visitorEmail', 'visitedAtIso', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ip', 'path', 'userAgent', 'browser', 'os', 'deviceType',
+          'language', 'screenResolution', 'timezone', 'referrer',
+          'sessionId', 'visitorUid', 'visitorEmail', 'visitedAtIso', 'createdAt'
+        ]) &&
+        data.id is string && data.id == logId && data.id.size() <= 128 &&
+        data.ip is string && data.ip.size() >= 1 && data.ip.size() <= 64 &&
+        data.path is string && data.path.size() >= 1 && data.path.size() <= 256 &&
+        data.userAgent is string && data.userAgent.size() <= 512 &&
+        data.browser is string && data.browser.size() <= 100 &&
+        data.os is string && data.os.size() <= 100 &&
+        data.deviceType is string && data.deviceType in ['desktop', 'mobile', 'tablet', 'bot'] && data.deviceType.size() <= 20 &&
+        data.language is string && data.language.size() <= 50 &&
+        data.screenResolution is string && data.screenResolution.size() <= 32 &&
+        data.timezone is string && data.timezone.size() <= 100 &&
+        data.referrer is string && data.referrer.size() <= 500 &&
+        data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 64 &&
+        data.visitorUid is string && data.visitorUid.size() <= 128 &&
+        data.visitorEmail is string && data.visitorEmail.size() <= 150 &&
+        data.visitedAtIso is string && data.visitedAtIso.size() <= 40 &&
+        data.createdAt == request.time &&
+        (
+          (request.auth == null && data.visitorUid == '' && data.visitorEmail == '') ||
+          (isSignedIn() && (data.visitorUid == '' || data.visitorUid == request.auth.uid) && (data.visitorEmail == '' || ('email' in request.auth.token && data.visitorEmail == request.auth.token.email)))
+        );
     }
 
     // /skills/{skillId} collection
     match /skills/{skillId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && isValidSkill(incoming());
-      allow delete: if isSignedIn();
+      allow get: if isSignedIn() && isValidId(skillId);
+      allow list: if isSignedIn();
+      allow create: if isVerifiedUser() && isValidId(skillId) && isValidSkill(incoming()) && isAdmin();
+      allow update: if isVerifiedUser() && isValidId(skillId) && isValidSkill(incoming()) && isAdmin();
+      allow delete: if isValidId(skillId) && isAdmin();
     }
 
-    // /users/{userId} collection
+    // /users/{userId} collection (PII isolated to owner or admin)
     match /users/{userId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && isOwner(userId) && isValidUserProfile(incoming());
-      allow delete: if isSignedIn() && isOwner(userId);
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming()) && incoming().uid == request.auth.uid;
+      allow update: if isVerifiedUser() && isValidId(userId) && isValidUserProfile(incoming()) && (
+        isAdmin() ||
+        (isOwner(userId) && incoming().uid == existing().uid && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']))
+      );
+      allow delete: if isValidId(userId) && isAdmin();
     }
 
     // /audit_logs/{logId} collection
     match /audit_logs/{logId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn() && isValidAuditLog(incoming());
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(logId) && isValidAuditLog(incoming());
       allow update, delete: if false;
+    }
+
+    // /admins/{userId} collection
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(userId) && isValidAdminUser(incoming()) && isAdmin();
+      allow update: if isVerifiedUser() && isValidId(userId) && isValidAdminUser(incoming()) && isAdmin() && incoming().uid == existing().uid;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // /access_logs/{logId} collection
+    match /access_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isValidAccessLog(incoming(), logId);
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
     }
   }
 }
