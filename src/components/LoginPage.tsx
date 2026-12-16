@@ -157,9 +157,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken })
       });
-      const data = await res.json();
 
-      if (res.ok && data.success && data.token && data.user) {
+      const rawText = await res.text();
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+
+      if (res.ok && data?.success && data?.token && data?.user) {
         onAuthSuccess(data.token, data.user);
         return;
       }
@@ -177,15 +184,37 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         return;
       }
 
-      setError(data?.error || 'Đăng nhập bằng Google không thành công.');
+      setError(
+        data?.error ||
+          `Đăng nhập bằng Google không thành công (HTTP ${res.status}).`
+      );
     } catch (err: any) {
-      const code = err?.code || '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setError('Bạn đã đóng cửa sổ chọn tài khoản Google.');
+      console.error('[GoogleAuth] Error:', err);
+      const code = typeof err?.code === 'string' ? err.code : '';
+      const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+
+      if (code === 'auth/unauthorized-domain') {
+        setError(
+          `Tên miền "${currentHost}" chưa được cấp phép trong Firebase Authentication (Authorized domains). Vui lòng thêm "${currentHost}" vào Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        setError(
+          'Phương thức đăng nhập Google chưa được bật trong Firebase Authentication (Sign-in method → Google).'
+        );
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setError('Cửa sổ đăng nhập Google đã bị đóng trước khi hoàn tất.');
       } else if (code === 'auth/popup-blocked') {
         setError('Trình duyệt đã chặn cửa sổ đăng nhập Google. Vui lòng cho phép popup và thử lại.');
+      } else if (code === 'auth/network-request-failed') {
+        setError(
+          'Không thể kết nối tới máy chủ xác thực Google (kiểm tra tường lửa, DNS hoặc trình chặn nội dung).'
+        );
       } else {
-        setError('Không thể xác thực tài khoản Google. Vui lòng thử lại.');
+        setError(
+          code
+            ? `Không thể xác thực tài khoản Google (${code}). Vui lòng thử lại.`
+            : 'Không thể xác thực tài khoản Google. Vui lòng thử lại.'
+        );
       }
     } finally {
       setIsGoogleLoading(false);

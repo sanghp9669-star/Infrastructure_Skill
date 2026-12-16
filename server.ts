@@ -16,6 +16,12 @@ const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
 app.use(express.json({ limit: '10mb' }));
 
+// Allow Firebase Auth Google popup window.closed communication across reverse proxies / deployed servers
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  next();
+});
+
 // Never expose internal server data files via static or Vite middleware
 app.use('/data', (_req: Request, res: Response) => {
   res.status(403).json({ success: false, error: 'Forbidden' });
@@ -258,19 +264,25 @@ const GOOGLE_SECURETOKEN_CERTS_URL =
 let cachedFirebaseProjectId: string | null = null;
 function getFirebaseProjectId(): string {
   if (cachedFirebaseProjectId !== null) return cachedFirebaseProjectId;
-  try {
-    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(cfgPath)) {
-      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
-      if (typeof cfg?.projectId === 'string' && cfg.projectId.trim()) {
-        const trimmed = cfg.projectId.trim();
-        cachedFirebaseProjectId = trimmed;
-        return trimmed;
+  const candidatePaths = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(path.dirname(new URL(import.meta.url).pathname), 'firebase-applet-config.json')
+  ];
+  for (const cfgPath of candidatePaths) {
+    try {
+      if (fs.existsSync(cfgPath)) {
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+        if (typeof cfg?.projectId === 'string' && cfg.projectId.trim()) {
+          const trimmed = cfg.projectId.trim();
+          cachedFirebaseProjectId = trimmed;
+          return trimmed;
+        }
       }
+    } catch {
+      // try next path
     }
-  } catch {
-    // ignore
   }
+  console.warn('[auth/google] Missing projectId in firebase-applet-config.json');
   cachedFirebaseProjectId = '';
   return '';
 }
@@ -287,7 +299,8 @@ async function fetchGoogleSecureTokenCerts(forceRefresh = false): Promise<Record
   }
 
   const response = await fetch(GOOGLE_SECURETOKEN_CERTS_URL, {
-    headers: { Accept: 'application/json' }
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(10000)
   });
   if (!response.ok) {
     throw new Error(`Không thể tải chứng chỉ xác thực Google (HTTP ${response.status}).`);
@@ -315,11 +328,15 @@ interface VerifiedGoogleUser {
 async function verifyGoogleFirebaseIdToken(idToken: string): Promise<VerifiedGoogleUser | null> {
   const projectId = getFirebaseProjectId();
   if (!projectId || !idToken || typeof idToken !== 'string' || idToken.length > 8192) {
+    console.warn('[auth/google] Missing projectId or invalid token length');
     return null;
   }
 
   const parts = idToken.split('.');
-  if (parts.length !== 3) return null;
+  if (parts.length !== 3) {
+    console.warn('[auth/google] Malformed JWT format');
+    return null;
+  }
   const [headerB64, payloadB64, sigB64] = parts;
   if (!headerB64 || !payloadB64 || !sigB64) return null;
 
@@ -329,10 +346,12 @@ async function verifyGoogleFirebaseIdToken(idToken: string): Promise<VerifiedGoo
     header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8'));
     payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
   } catch {
+    console.warn('[auth/google] Failed to decode JWT base64url segments');
     return null;
   }
 
   if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
+    console.warn('[auth/google] Unsupported JWT header alg/kid');
     return null;
   }
 
@@ -349,13 +368,15 @@ async function verifyGoogleFirebaseIdToken(idToken: string): Promise<VerifiedGoo
     payload.exp <= nowSec ||
     typeof payload.iat !== 'number' ||
     payload.iat > nowSec + 300 ||
-    typeof payload.auth_time !== 'number' ||
-    payload.auth_time > nowSec + 300
+    (payload.auth_time !== undefined &&
+      (typeof payload.auth_time !== 'number' || payload.auth_time > nowSec + 300))
   ) {
+    console.warn('[auth/google] JWT claim validation failed');
     return null;
   }
 
   if (payload.email_verified !== true || typeof payload.email !== 'string') {
+    console.warn('[auth/google] Unverified or missing email claim');
     return null;
   }
   const normalizedEmail = payload.email.trim().toLowerCase();
@@ -370,6 +391,7 @@ async function verifyGoogleFirebaseIdToken(idToken: string): Promise<VerifiedGoo
     certPem = certs[header.kid];
   }
   if (!certPem || typeof certPem !== 'string') {
+    console.warn('[auth/google] Unknown signing key kid');
     return null;
   }
 
@@ -384,6 +406,7 @@ async function verifyGoogleFirebaseIdToken(idToken: string): Promise<VerifiedGoo
     signatureValid = false;
   }
   if (!signatureValid) {
+    console.warn('[auth/google] JWT RSA-SHA256 signature verification failed');
     return null;
   }
 
@@ -468,6 +491,10 @@ function readStoredUsers(): StoredUser[] {
 }
 
 function writeStoredUsers(users: StoredUser[]): void {
+  const dir = path.dirname(USERS_FILE);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
   fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2), {
     encoding: 'utf-8',
     mode: 0o600
