@@ -1,4 +1,6 @@
 export type UserRole = 'viewer' | 'manager' | 'admin' | 'super_admin';
+export type UserApprovalStatus = 'pending' | 'approved' | 'rejected';
+export type AuthProviderType = 'local' | 'google' | 'both';
 
 export interface AuthUser {
   id: string;
@@ -6,10 +8,19 @@ export interface AuthUser {
   email: string;
   fullName: string;
   role: UserRole;
+  status?: UserApprovalStatus;
+  authProvider?: AuthProviderType;
+  hasLocalPassword?: boolean;
+  photoURL?: string;
   isActive: boolean;
   createdAt: string;
   updatedAt?: string;
   lastLoginAt?: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  rejectedAt?: string;
+  rejectedBy?: string;
+  rejectionReason?: string;
   source?: 'env' | 'local_file';
 }
 

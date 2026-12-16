@@ -34,6 +34,7 @@ import { LoginPage } from './components/LoginPage';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthUser, canExportOrSync } from './types/auth';
+import { auth, signOut } from './firebase';
 import { exportSkillsToCSV, exportSkillsToExcel } from './utils/exportUtils';
 import { recordPageAccess } from './utils/accessLogger';
 import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, X } from 'lucide-react';
@@ -129,6 +130,7 @@ export default function App() {
     setCurrentUser(null);
     setIsChangePasswordModalOpen(false);
     setAuthNotice('Phiên đăng nhập đã hết hạn hoặc tài khoản vừa bị thay đổi. Vui lòng đăng nhập lại.');
+    signOut(auth).catch(() => {});
   }, []);
 
   const handleLogout = useCallback(async () => {
@@ -137,6 +139,7 @@ export default function App() {
     setCurrentUser(null);
     setIsChangePasswordModalOpen(false);
     setAuthNotice('');
+    await signOut(auth).catch(() => {});
     if (tokenToRevoke) {
       try {
         await fetch('/api/auth/logout', {

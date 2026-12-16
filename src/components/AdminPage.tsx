@@ -47,7 +47,8 @@ import {
   UserCheck,
   UserPlus,
   Users,
-  X
+  X,
+  XCircle
 } from 'lucide-react';
 
 interface AdminPageProps {
@@ -90,6 +91,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [isLoadingUsers, setIsLoadingUsers] = useState<boolean>(false);
   const [userSearch, setUserSearch] = useState<string>('');
   const [userRoleFilter, setUserRoleFilter] = useState<'all' | UserRole>('all');
+  const [userStatusFilter, setUserStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'locked'>('all');
+  const [pendingRoleSelections, setPendingRoleSelections] = useState<Record<string, UserRole>>({});
   const [userActionFeedback, setUserActionFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -337,6 +340,55 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
+  const handleApprovalAction = async (
+    targetUser: AuthUser,
+    nextStatus: 'approved' | 'rejected',
+    assignedRole?: UserRole
+  ) => {
+    setUserActionFeedback(null);
+    setBusyUserId(targetUser.id);
+    try {
+      const payload: Record<string, unknown> = { status: nextStatus };
+      if (nextStatus === 'approved') {
+        payload.role = assignedRole || targetUser.role || 'viewer';
+        payload.isActive = true;
+      }
+
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(targetUser.id)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`
+        },
+        body: JSON.stringify(payload)
+      });
+      if (res.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setUserActionFeedback({
+          type: 'error',
+          message: data?.error || 'Không thể cập nhật trạng thái phê duyệt.'
+        });
+        return;
+      }
+      setUsers(prev => prev.map(u => (u.id === targetUser.id ? data.user : u)));
+      setUserActionFeedback({
+        type: 'success',
+        message:
+          nextStatus === 'approved'
+            ? `Đã phê duyệt tài khoản ${targetUser.email} với quyền ${ROLE_HIERARCHY[data.user.role as UserRole].shortLabel}.`
+            : `Đã từ chối yêu cầu đăng ký của ${targetUser.email}.`
+      });
+    } catch {
+      setUserActionFeedback({ type: 'error', message: 'Lỗi kết nối khi xử lý phê duyệt.' });
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
   const handleToggleUserActive = async (targetUser: AuthUser) => {
     setUserActionFeedback(null);
     setBusyUserId(targetUser.id);
@@ -518,10 +570,20 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
+  const pendingUsers = useMemo(
+    () => users.filter(u => (u.status || 'approved') === 'pending'),
+    [users]
+  );
+
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
     return users.filter(u => {
+      const st = u.status || 'approved';
       if (userRoleFilter !== 'all' && u.role !== userRoleFilter) return false;
+      if (userStatusFilter === 'pending' && st !== 'pending') return false;
+      if (userStatusFilter === 'approved' && (st !== 'approved' || !u.isActive)) return false;
+      if (userStatusFilter === 'rejected' && st !== 'rejected') return false;
+      if (userStatusFilter === 'locked' && u.isActive) return false;
       if (!q) return true;
       return (
         u.username.toLowerCase().includes(q) ||
@@ -529,7 +591,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         u.email.toLowerCase().includes(q)
       );
     });
-  }, [users, userSearch, userRoleFilter]);
+  }, [users, userSearch, userRoleFilter, userStatusFilter]);
 
   const latestVisitText = useMemo(() => {
     if (logs.length === 0) return 'Chưa có dữ liệu';
@@ -640,17 +702,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setPwdFeedback(null);
-                setIsChangePasswordOpen(prev => !prev);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors shadow-2xs cursor-pointer"
-            >
-              <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
-              <span className="hidden sm:inline">Đổi Mật Khẩu</span>
-            </button>
+            {currentUser.hasLocalPassword !== false && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPwdFeedback(null);
+                  setIsChangePasswordOpen(prev => !prev);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors shadow-2xs cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
+                <span className="hidden sm:inline">Đổi Mật Khẩu</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -676,7 +740,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* Change Personal Password Panel */}
-        {isChangePasswordOpen && (
+        {isChangePasswordOpen && currentUser.hasLocalPassword !== false && (
           <div className="bg-white rounded-2xl border border-indigo-200 shadow-xs p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -762,6 +826,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             >
               <Users className="w-4 h-4" />
               <span>Người Dùng & Phân Quyền ({users.length})</span>
+              {pendingUsers.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-400 text-amber-950">
+                  {pendingUsers.length} chờ duyệt
+                </span>
+              )}
             </button>
 
             <button
@@ -805,6 +874,113 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 );
               })}
             </div>
+
+            {/* Pending Google Registrations Approval Queue */}
+            {pendingUsers.length > 0 && (
+              <div className="bg-amber-50/70 rounded-2xl border border-amber-200 shadow-2xs overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-3 bg-amber-100/50">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 border border-amber-300 flex items-center justify-center shrink-0">
+                      <Clock className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h2 className="text-sm font-extrabold text-amber-950">
+                        Tài Khoản Google Mới Chờ Phê Duyệt ({pendingUsers.length})
+                      </h2>
+                      <p className="text-[11px] text-amber-800">
+                        Chọn cấp độ phân quyền (Role) và nhấn Phê duyệt để cho phép người dùng đăng nhập hệ thống.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="divide-y divide-amber-200/70">
+                  {pendingUsers.map(u => {
+                    const selectedRole = pendingRoleSelections[u.id] || u.role || 'viewer';
+                    const isBusy = busyUserId === u.id;
+                    return (
+                      <div
+                        key={u.id}
+                        className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 bg-white/80"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {u.photoURL ? (
+                            <img
+                              src={u.photoURL}
+                              alt={u.fullName}
+                              className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                              <User className="w-4 h-4" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs font-extrabold text-slate-900">{u.fullName}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">
+                                Google
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-600 truncate">
+                              {u.email} · @{u.username} · Đăng ký lúc{' '}
+                              {new Date(u.createdAt).toLocaleString('vi-VN')}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            value={selectedRole}
+                            disabled={isBusy}
+                            onChange={e =>
+                              setPendingRoleSelections(prev => ({
+                                ...prev,
+                                [u.id]: e.target.value as UserRole
+                              }))
+                            }
+                            className="px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-hidden focus:border-indigo-500 cursor-pointer"
+                            aria-label={`Chọn Role cho ${u.email}`}
+                          >
+                            {ALL_ROLES.map(r => (
+                              <option
+                                key={r}
+                                value={r}
+                                disabled={!canAssignRole(currentUser.role, r)}
+                              >
+                                {ROLE_HIERARCHY[r].shortLabel}
+                                {!canAssignRole(currentUser.role, r) ? ' (Chỉ Super Admin)' : ''}
+                              </option>
+                            ))}
+                          </select>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleApprovalAction(u, 'approved', selectedRole)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-lg shadow-2xs transition-colors cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Phê duyệt</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleApprovalAction(u, 'rejected')}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>Từ chối</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {userActionFeedback && (
               <div
@@ -1002,6 +1178,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <option key={r} value={r}>{ROLE_HIERARCHY[r].shortLabel}</option>
                     ))}
                   </select>
+
+                  <select
+                    value={userStatusFilter}
+                    onChange={e => setUserStatusFilter(e.target.value as typeof userStatusFilter)}
+                    className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium focus:outline-hidden"
+                  >
+                    <option value="all">Tất cả trạng thái</option>
+                    <option value="pending">Chờ phê duyệt ({pendingUsers.length})</option>
+                    <option value="approved">Đã duyệt & hoạt động</option>
+                    <option value="rejected">Đã từ chối</option>
+                    <option value="locked">Đang bị khóa</option>
+                  </select>
                 </div>
 
                 <button
@@ -1049,16 +1237,36 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         const editable = !isSelf && canModifyUser(currentUser.role, u.role);
                         const isBusy = busyUserId === u.id;
                         const roleMeta = ROLE_HIERARCHY[u.role];
+                        const statusVal = u.status || 'approved';
+                        const providerVal = u.authProvider || 'local';
 
                         return (
                           <React.Fragment key={u.id}>
-                            <tr className="hover:bg-slate-50/80 transition-colors">
+                            <tr className={`transition-colors ${statusVal === 'pending' ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-slate-50/80'}`}>
                               <td className="py-2.5 px-3 text-center text-slate-400 font-mono text-[11px] tabular-nums">
                                 {idx + 1}
                               </td>
                               <td className="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap">
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex items-center gap-2">
+                                  {u.photoURL && (
+                                    <img
+                                      src={u.photoURL}
+                                      alt={u.fullName}
+                                      className="w-6 h-6 rounded-full object-cover border border-slate-200 shrink-0"
+                                      referrerPolicy="no-referrer"
+                                    />
+                                  )}
                                   <span>{u.fullName}</span>
+                                  {providerVal === 'google' && (
+                                    <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">
+                                      Google
+                                    </span>
+                                  )}
+                                  {providerVal === 'both' && (
+                                    <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-bold">
+                                      Google + Nội bộ
+                                    </span>
+                                  )}
                                   {isSelf && (
                                     <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
                                       Bạn
@@ -1097,9 +1305,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 )}
                               </td>
                               <td className="py-2.5 px-3 whitespace-nowrap">
-                                {u.isActive ? (
+                                {statusVal === 'pending' ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-300 text-[11px] font-bold">
+                                    Chờ phê duyệt
+                                  </span>
+                                ) : statusVal === 'rejected' ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
+                                    Đã từ chối
+                                  </span>
+                                ) : u.isActive ? (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
-                                    Hoạt động
+                                    Đã duyệt · Hoạt động
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
@@ -1115,28 +1331,56 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               <td className="py-2.5 px-3 text-center whitespace-nowrap">
                                 {editable ? (
                                   <div className="inline-flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      disabled={isBusy}
-                                      onClick={() => handleToggleUserActive(u)}
-                                      className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded transition-colors cursor-pointer"
-                                      title={u.isActive ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
-                                    >
-                                      {u.isActive ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                                    </button>
+                                    {statusVal !== 'approved' && (
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => handleApprovalAction(u, 'approved', u.role)}
+                                        className="px-2 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition-colors cursor-pointer"
+                                        title="Phê duyệt tài khoản với Role đã chọn"
+                                      >
+                                        Duyệt
+                                      </button>
+                                    )}
 
-                                    <button
-                                      type="button"
-                                      disabled={isBusy}
-                                      onClick={() => {
-                                        setResetPwdUserId(resetPwdUserId === u.id ? null : u.id);
-                                        setResetPwdValue('');
-                                      }}
-                                      className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors cursor-pointer"
-                                      title="Đặt lại mật khẩu"
-                                    >
-                                      <KeyRound className="w-3.5 h-3.5" />
-                                    </button>
+                                    {statusVal === 'pending' && (
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => handleApprovalAction(u, 'rejected')}
+                                        className="px-2 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded transition-colors cursor-pointer"
+                                        title="Từ chối yêu cầu đăng ký"
+                                      >
+                                        Từ chối
+                                      </button>
+                                    )}
+
+                                    {statusVal === 'approved' && (
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => handleToggleUserActive(u)}
+                                        className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded transition-colors cursor-pointer"
+                                        title={u.isActive ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
+                                      >
+                                        {u.isActive ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                                      </button>
+                                    )}
+
+                                    {u.hasLocalPassword !== false && (
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => {
+                                          setResetPwdUserId(resetPwdUserId === u.id ? null : u.id);
+                                          setResetPwdValue('');
+                                        }}
+                                        className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors cursor-pointer"
+                                        title="Đặt lại mật khẩu"
+                                      >
+                                        <KeyRound className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
 
                                     {confirmDeleteUserId === u.id ? (
                                       <div className="inline-flex items-center gap-1 ml-1">
@@ -1169,19 +1413,25 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                     )}
                                   </div>
                                 ) : isSelf ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setPwdFeedback(null);
-                                      setIsChangePasswordOpen(true);
-                                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                                    }}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-lg transition-colors cursor-pointer"
-                                    title="Đổi mật khẩu tài khoản của bạn"
-                                  >
-                                    <KeyRound className="w-3 h-3" />
-                                    <span>Đổi mật khẩu</span>
-                                  </button>
+                                  currentUser.hasLocalPassword !== false ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setPwdFeedback(null);
+                                        setIsChangePasswordOpen(true);
+                                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-lg transition-colors cursor-pointer"
+                                      title="Đổi mật khẩu tài khoản của bạn"
+                                    >
+                                      <KeyRound className="w-3 h-3" />
+                                      <span>Đổi mật khẩu</span>
+                                    </button>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400 italic">
+                                      Tài khoản hiện tại
+                                    </span>
+                                  )
                                 ) : (
                                   <span className="text-[11px] text-slate-400 italic">
                                     Cần Super Admin

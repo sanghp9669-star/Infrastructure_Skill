@@ -78,6 +78,8 @@ const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_LOGIN_FAILURES = 10;
 
 type UserRole = 'viewer' | 'manager' | 'admin' | 'super_admin';
+type UserApprovalStatus = 'pending' | 'approved' | 'rejected';
+type AuthProviderType = 'local' | 'google' | 'both';
 
 const ROLE_LEVELS: Record<UserRole, number> = {
   viewer: 1,
@@ -92,12 +94,21 @@ interface StoredUser {
   email: string;
   fullName: string;
   role: UserRole;
+  status?: UserApprovalStatus;
+  authProvider?: AuthProviderType;
+  googleUid?: string;
+  photoURL?: string;
   salt: string;
   passwordHash: string;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
   lastLoginAt?: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  rejectedAt?: string;
+  rejectedBy?: string;
+  rejectionReason?: string;
 }
 
 interface PublicUser {
@@ -106,10 +117,19 @@ interface PublicUser {
   email: string;
   fullName: string;
   role: UserRole;
+  status: UserApprovalStatus;
+  authProvider: AuthProviderType;
+  hasLocalPassword: boolean;
+  photoURL?: string;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
   lastLoginAt?: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  rejectedAt?: string;
+  rejectedBy?: string;
+  rejectionReason?: string;
   source?: 'env' | 'local_file';
 }
 
@@ -180,19 +200,217 @@ function safeEqualStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
+function isValidApprovalStatus(val: unknown): val is UserApprovalStatus {
+  return val === 'pending' || val === 'approved' || val === 'rejected';
+}
+
+function getEffectiveUserStatus(user: Pick<StoredUser, 'status'>): UserApprovalStatus {
+  return isValidApprovalStatus(user.status) ? user.status : 'approved';
+}
+
+function sanitizeHttpsUrl(val: unknown): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim().slice(0, 500);
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    // invalid URL
+  }
+  return undefined;
+}
+
 function sanitizePublicUser(user: StoredUser, source: 'env' | 'local_file' = 'local_file'): PublicUser {
+  const hasLocalPassword = Boolean(user.passwordHash && user.salt);
+  const authProvider: AuthProviderType =
+    user.authProvider || (user.googleUid ? (hasLocalPassword ? 'both' : 'google') : 'local');
+
   return {
     id: user.id,
     username: user.username,
     email: user.email,
     fullName: user.fullName,
     role: user.role,
+    status: getEffectiveUserStatus(user),
+    authProvider,
+    hasLocalPassword,
+    photoURL: sanitizeHttpsUrl(user.photoURL),
     isActive: user.isActive,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
     lastLoginAt: user.lastLoginAt,
+    approvedAt: user.approvedAt,
+    approvedBy: user.approvedBy,
+    rejectedAt: user.rejectedAt,
+    rejectedBy: user.rejectedBy,
+    rejectionReason: user.rejectionReason,
     source
   };
+}
+
+// --- Google Firebase ID Token Verification (RS256 via Google Public X.509 Certs) ---
+const GOOGLE_SECURETOKEN_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+let cachedFirebaseProjectId: string | null = null;
+function getFirebaseProjectId(): string {
+  if (cachedFirebaseProjectId !== null) return cachedFirebaseProjectId;
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+      if (typeof cfg?.projectId === 'string' && cfg.projectId.trim()) {
+        const trimmed = cfg.projectId.trim();
+        cachedFirebaseProjectId = trimmed;
+        return trimmed;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  cachedFirebaseProjectId = '';
+  return '';
+}
+
+let googleCertsCache: { certs: Record<string, string>; expiresAtMs: number } = {
+  certs: {},
+  expiresAtMs: 0
+};
+
+async function fetchGoogleSecureTokenCerts(forceRefresh = false): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (!forceRefresh && now < googleCertsCache.expiresAtMs && Object.keys(googleCertsCache.certs).length > 0) {
+    return googleCertsCache.certs;
+  }
+
+  const response = await fetch(GOOGLE_SECURETOKEN_CERTS_URL, {
+    headers: { Accept: 'application/json' }
+  });
+  if (!response.ok) {
+    throw new Error(`Không thể tải chứng chỉ xác thực Google (HTTP ${response.status}).`);
+  }
+
+  const certs = (await response.json()) as Record<string, string>;
+  const cacheControl = response.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const maxAgeSec = maxAgeMatch ? Math.min(Math.max(parseInt(maxAgeMatch[1], 10), 60), 86400) : 3600;
+
+  googleCertsCache = {
+    certs,
+    expiresAtMs: now + maxAgeSec * 1000
+  };
+  return certs;
+}
+
+interface VerifiedGoogleUser {
+  uid: string;
+  email: string;
+  name: string;
+  picture?: string;
+}
+
+async function verifyGoogleFirebaseIdToken(idToken: string): Promise<VerifiedGoogleUser | null> {
+  const projectId = getFirebaseProjectId();
+  if (!projectId || !idToken || typeof idToken !== 'string' || idToken.length > 8192) {
+    return null;
+  }
+
+  const parts = idToken.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+  if (!headerB64 || !payloadB64 || !sigB64) return null;
+
+  let header: Record<string, unknown>;
+  let payload: Record<string, unknown>;
+  try {
+    header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8'));
+    payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
+    return null;
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expectedIssuer = `https://securetoken.google.com/${projectId}`;
+
+  if (
+    payload.aud !== projectId ||
+    payload.iss !== expectedIssuer ||
+    typeof payload.sub !== 'string' ||
+    payload.sub.length === 0 ||
+    payload.sub.length > 128 ||
+    typeof payload.exp !== 'number' ||
+    payload.exp <= nowSec ||
+    typeof payload.iat !== 'number' ||
+    payload.iat > nowSec + 300 ||
+    typeof payload.auth_time !== 'number' ||
+    payload.auth_time > nowSec + 300
+  ) {
+    return null;
+  }
+
+  if (payload.email_verified !== true || typeof payload.email !== 'string') {
+    return null;
+  }
+  const normalizedEmail = payload.email.trim().toLowerCase();
+  if (!isValidEmail(normalizedEmail)) {
+    return null;
+  }
+
+  let certs = await fetchGoogleSecureTokenCerts(false);
+  let certPem = certs[header.kid];
+  if (!certPem) {
+    certs = await fetchGoogleSecureTokenCerts(true);
+    certPem = certs[header.kid];
+  }
+  if (!certPem || typeof certPem !== 'string') {
+    return null;
+  }
+
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+
+  let signatureValid = false;
+  try {
+    signatureValid = verifier.verify(certPem, Buffer.from(sigB64, 'base64url'));
+  } catch {
+    signatureValid = false;
+  }
+  if (!signatureValid) {
+    return null;
+  }
+
+  const fallbackName = normalizedEmail.split('@')[0] || 'Google User';
+  const displayName = clampStr(payload.name, 100, fallbackName);
+
+  return {
+    uid: payload.sub,
+    email: normalizedEmail,
+    name: displayName.length >= 2 ? displayName : fallbackName.padEnd(2, '_'),
+    picture: sanitizeHttpsUrl(payload.picture)
+  };
+}
+
+function generateUniqueUsernameFromEmail(email: string, existingUsers: StoredUser[]): string {
+  const localPart = (email.split('@')[0] || 'user')
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/^[_.-]+|[_.-]+$/g, '')
+    .slice(0, 48);
+  const base = localPart.length >= 3 ? localPart : `${localPart || 'usr'}_gg`.slice(0, 48);
+  const taken = new Set(existingUsers.map(u => u.username.toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let i = 2; i < 10000; i++) {
+    const candidate = `${base.slice(0, 56)}_${i}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+  return `user_${crypto.randomBytes(4).toString('hex')}`;
 }
 
 function migrateLegacyAdminIfNeeded(): void {
@@ -267,6 +485,9 @@ function getEnvSuperAdminUser(): PublicUser | null {
     email: `${envUsername}@env.local`,
     fullName: 'Super Admin (Environment)',
     role: 'super_admin',
+    status: 'approved',
+    authProvider: 'local',
+    hasLocalPassword: true,
     isActive: true,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -369,7 +590,9 @@ function verifyAuthToken(token: string): { user: PublicUser; jti: string } | nul
 
     const users = readStoredUsers();
     const matched = users.find(u => u.id === payload.uid);
-    if (!matched || !matched.isActive) return null;
+    if (!matched || !matched.isActive || getEffectiveUserStatus(matched) !== 'approved') {
+      return null;
+    }
 
     return { user: sanitizePublicUser(matched, 'local_file'), jti: payload.jti };
   } catch {
@@ -506,12 +729,16 @@ function handleAuthSetup(req: Request, res: Response) {
     email: rawEmail,
     fullName: rawFullName,
     role: 'super_admin',
+    status: 'approved',
+    authProvider: 'local',
     salt,
     passwordHash: hashHex,
     isActive: true,
     createdAt: nowIso,
     updatedAt: nowIso,
-    lastLoginAt: nowIso
+    lastLoginAt: nowIso,
+    approvedAt: nowIso,
+    approvedBy: rawUsername
   };
 
   try {
@@ -576,12 +803,31 @@ function handleAuthLogin(req: Request, res: Response) {
 
   if (matchedIdx !== -1) {
     const candidate = users[matchedIdx];
+    if (!candidate.passwordHash || !candidate.salt) {
+      return res.status(401).json({
+        success: false,
+        error: 'Tài khoản này đăng ký bằng Google. Vui lòng nhấn "Đăng nhập bằng Google".'
+      });
+    }
     const passOk = verifyPasswordScrypt(password, candidate.salt, candidate.passwordHash);
     if (!passOk) {
       recordFailedLogin(clientIp);
       return res.status(401).json({
         success: false,
         error: 'Tên đăng nhập hoặc mật khẩu không chính xác.'
+      });
+    }
+    const effectiveStatus = getEffectiveUserStatus(candidate);
+    if (effectiveStatus === 'pending') {
+      return res.status(403).json({
+        success: false,
+        error: 'Tài khoản của bạn đang chờ Admin phê duyệt.'
+      });
+    }
+    if (effectiveStatus === 'rejected') {
+      return res.status(403).json({
+        success: false,
+        error: 'Tài khoản này đã bị từ chối truy cập.'
       });
     }
     if (!candidate.isActive) {
@@ -741,10 +987,16 @@ function handleChangePassword(req: AuthenticatedRequest, res: Response) {
 
   const users = readStoredUsers();
   const idx = users.findIndex(u => u.id === actor.id);
-  if (idx === -1 || !users[idx].isActive) {
+  if (idx === -1 || !users[idx].isActive || getEffectiveUserStatus(users[idx]) !== 'approved') {
     return res.status(401).json({
       success: false,
       error: 'Tài khoản không còn tồn tại hoặc đã bị khóa. Vui lòng đăng nhập lại.'
+    });
+  }
+  if (!users[idx].passwordHash || !users[idx].salt) {
+    return res.status(400).json({
+      success: false,
+      error: 'Tài khoản Google không sử dụng mật khẩu nội bộ để đổi tại đây.'
     });
   }
   if (!verifyPasswordScrypt(currentPassword, users[idx].salt, users[idx].passwordHash)) {
@@ -766,6 +1018,171 @@ function handleChangePassword(req: AuthenticatedRequest, res: Response) {
   res.json({ success: true, message: 'Đã cập nhật mật khẩu thành công.' });
 }
 
+async function handleGoogleAuth(req: Request, res: Response) {
+  res.setHeader('Cache-Control', 'no-store');
+  const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+  if (!idToken) {
+    return res.status(400).json({
+      success: false,
+      error: 'Thiếu mã xác thực Google (idToken).'
+    });
+  }
+
+  let verified: VerifiedGoogleUser | null = null;
+  try {
+    verified = await verifyGoogleFirebaseIdToken(idToken);
+  } catch (err) {
+    console.error('Google ID token verification error:', err);
+    return res.status(503).json({
+      success: false,
+      error: 'Không thể kết nối dịch vụ xác thực Google. Vui lòng thử lại sau.'
+    });
+  }
+
+  if (!verified) {
+    return res.status(401).json({
+      success: false,
+      error: 'Phiên xác thực Google không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.'
+    });
+  }
+
+  const users = readStoredUsers();
+  const nowIso = new Date().toISOString();
+
+  // Match by googleUid first, then verified email
+  let idx = users.findIndex(u => u.googleUid && u.googleUid === verified!.uid);
+  if (idx === -1) {
+    idx = users.findIndex(u => u.email.toLowerCase() === verified!.email);
+  }
+
+  // First-time Google sign-in -> auto-register with pending approval
+  if (idx === -1) {
+    const username = generateUniqueUsernameFromEmail(verified.email, users);
+    const created: StoredUser = {
+      id: `usr_${crypto.randomBytes(8).toString('hex')}`,
+      username,
+      email: verified.email,
+      fullName: verified.name,
+      role: 'viewer',
+      status: 'pending',
+      authProvider: 'google',
+      googleUid: verified.uid,
+      photoURL: verified.picture,
+      salt: '',
+      passwordHash: '',
+      isActive: true,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    users.unshift(created);
+    writeStoredUsers(users);
+
+    return res.status(403).json({
+      success: false,
+      code: 'ACCOUNT_PENDING_APPROVAL',
+      status: 'pending',
+      isNewRegistration: true,
+      account: {
+        fullName: created.fullName,
+        email: created.email,
+        username: created.username,
+        photoURL: created.photoURL,
+        status: 'pending'
+      },
+      error: 'Đăng ký tài khoản Google thành công! Tài khoản mới đang chờ Admin phê duyệt và cấp quyền.'
+    });
+  }
+
+  const existing = users[idx];
+  const effectiveStatus = getEffectiveUserStatus(existing);
+
+  // Sync verified Google profile metadata cleanly
+  const nextProvider: AuthProviderType =
+    existing.passwordHash && existing.salt ? 'both' : 'google';
+
+  if (effectiveStatus === 'pending') {
+    users[idx] = {
+      ...existing,
+      googleUid: existing.googleUid || verified.uid,
+      photoURL: verified.picture || existing.photoURL,
+      authProvider: nextProvider,
+      updatedAt: nowIso
+    };
+    writeStoredUsers(users);
+
+    return res.status(403).json({
+      success: false,
+      code: 'ACCOUNT_PENDING_APPROVAL',
+      status: 'pending',
+      isNewRegistration: false,
+      account: {
+        fullName: existing.fullName,
+        email: existing.email,
+        username: existing.username,
+        photoURL: verified.picture || existing.photoURL,
+        status: 'pending'
+      },
+      error: 'Tài khoản của bạn đang chờ Admin phê duyệt. Vui lòng quay lại sau khi được cấp quyền.'
+    });
+  }
+
+  if (effectiveStatus === 'rejected') {
+    return res.status(403).json({
+      success: false,
+      code: 'ACCOUNT_REJECTED',
+      status: 'rejected',
+      account: {
+        fullName: existing.fullName,
+        email: existing.email,
+        username: existing.username,
+        photoURL: verified.picture || existing.photoURL,
+        status: 'rejected',
+        rejectionReason: existing.rejectionReason || ''
+      },
+      error: existing.rejectionReason
+        ? `Yêu cầu tài khoản đã bị từ chối: ${existing.rejectionReason}`
+        : 'Yêu cầu đăng ký tài khoản của bạn đã bị Admin từ chối.'
+    });
+  }
+
+  if (!existing.isActive) {
+    return res.status(403).json({
+      success: false,
+      code: 'ACCOUNT_LOCKED',
+      status: 'locked',
+      account: {
+        fullName: existing.fullName,
+        email: existing.email,
+        username: existing.username,
+        photoURL: verified.picture || existing.photoURL,
+        status: 'locked'
+      },
+      error: 'Tài khoản này đang bị Admin tạm khóa. Vui lòng liên hệ quản trị viên.'
+    });
+  }
+
+  // Approved & active user -> issue Bearer token immediately with no re-approval needed
+  users[idx] = {
+    ...existing,
+    googleUid: existing.googleUid || verified.uid,
+    photoURL: verified.picture || existing.photoURL,
+    authProvider: nextProvider,
+    lastLoginAt: nowIso,
+    updatedAt: nowIso
+  };
+  writeStoredUsers(users);
+
+  const publicUser = sanitizePublicUser(users[idx], 'local_file');
+  const token = signAuthToken(publicUser);
+  return res.json({
+    success: true,
+    token,
+    user: publicUser,
+    username: publicUser.username,
+    source: 'local_file'
+  });
+}
+
 // Auth routes (primary + legacy admin aliases)
 app.get('/api/auth/status', handleAuthStatus);
 app.get('/api/admin/auth/status', handleAuthStatus);
@@ -773,6 +1190,7 @@ app.post('/api/auth/setup', handleAuthSetup);
 app.post('/api/admin/auth/setup', handleAuthSetup);
 app.post('/api/auth/login', handleAuthLogin);
 app.post('/api/admin/auth/login', handleAuthLogin);
+app.post('/api/auth/google', handleGoogleAuth);
 app.get('/api/auth/me', requireAuth, handleAuthMe);
 app.get('/api/admin/auth/me', requireAuth, handleAuthMe);
 app.post('/api/auth/logout', requireAuth, handleAuthLogout);
@@ -787,8 +1205,19 @@ app.get(
   requireMinRole('admin'),
   (_req: AuthenticatedRequest, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    const users = readStoredUsers().map(u => sanitizePublicUser(u, 'local_file'));
-    res.json({ success: true, users });
+    const allUsers = readStoredUsers().map(u => sanitizePublicUser(u, 'local_file'));
+    const statusOrder: Record<UserApprovalStatus, number> = {
+      pending: 0,
+      approved: 1,
+      rejected: 2
+    };
+    const sorted = [...allUsers].sort((a, b) => {
+      const diff = statusOrder[a.status] - statusOrder[b.status];
+      if (diff !== 0) return diff;
+      return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    });
+    const pendingCount = allUsers.filter(u => u.status === 'pending').length;
+    res.json({ success: true, users: sorted, pendingCount });
   }
 );
 
@@ -865,11 +1294,15 @@ app.post(
       email: rawEmail,
       fullName: rawFullName,
       role: rawRole,
+      status: 'approved',
+      authProvider: 'local',
       salt,
       passwordHash: hashHex,
       isActive: true,
       createdAt: nowIso,
-      updatedAt: nowIso
+      updatedAt: nowIso,
+      approvedAt: nowIso,
+      approvedBy: actor.username
     };
 
     users.unshift(created);
@@ -920,8 +1353,26 @@ app.patch(
       });
     }
 
+    const currentStatus = getEffectiveUserStatus(target);
+    const nextStatus =
+      req.body?.status !== undefined ? req.body.status : currentStatus;
+    if (!isValidApprovalStatus(nextStatus)) {
+      return res.status(400).json({ success: false, error: 'Trạng thái phê duyệt không hợp lệ.' });
+    }
+    if (target.id === actor.id && nextStatus !== 'approved') {
+      return res.status(400).json({
+        success: false,
+        error: 'Không thể tự chuyển trạng thái tài khoản đang đăng nhập.'
+      });
+    }
+
     const nextActive =
-      typeof req.body?.isActive === 'boolean' ? req.body.isActive : target.isActive;
+      typeof req.body?.isActive === 'boolean'
+        ? req.body.isActive
+        : nextStatus === 'approved' && currentStatus !== 'approved'
+          ? true
+          : target.isActive;
+
     if (target.id === actor.id && !nextActive) {
       return res.status(400).json({
         success: false,
@@ -929,11 +1380,19 @@ app.patch(
       });
     }
 
-    // Ensure at least one active super_admin remains (unless env admin exists)
+    // Ensure at least one active & approved super_admin remains (unless env admin exists)
     const hasEnvAdmin = Boolean(getEnvSuperAdminUser());
-    if (!hasEnvAdmin && target.role === 'super_admin' && (nextRole !== 'super_admin' || !nextActive)) {
+    if (
+      !hasEnvAdmin &&
+      target.role === 'super_admin' &&
+      (nextRole !== 'super_admin' || !nextActive || nextStatus !== 'approved')
+    ) {
       const otherActiveSuperAdmins = users.filter(
-        u => u.id !== target.id && u.role === 'super_admin' && u.isActive
+        u =>
+          u.id !== target.id &&
+          u.role === 'super_admin' &&
+          u.isActive &&
+          getEffectiveUserStatus(u) === 'approved'
       );
       if (otherActiveSuperAdmins.length === 0) {
         return res.status(400).json({
@@ -966,6 +1425,8 @@ app.patch(
 
     let nextSalt = target.salt;
     let nextPasswordHash = target.passwordHash;
+    let nextAuthProvider: AuthProviderType =
+      target.authProvider || (target.googleUid ? (target.passwordHash ? 'both' : 'google') : 'local');
     if (typeof req.body?.newPassword === 'string' && req.body.newPassword.length > 0) {
       if (req.body.newPassword.length < 8 || req.body.newPassword.length > 128) {
         return res.status(400).json({
@@ -976,17 +1437,39 @@ app.patch(
       const hashed = hashPasswordScrypt(req.body.newPassword);
       nextSalt = hashed.salt;
       nextPasswordHash = hashed.hashHex;
+      if (target.googleUid) nextAuthProvider = 'both';
     }
+
+    const nowIso = new Date().toISOString();
+    const rawRejectionReason =
+      typeof req.body?.rejectionReason === 'string' ? req.body.rejectionReason.trim().slice(0, 250) : '';
 
     users[idx] = {
       ...target,
       fullName: nextFullName,
       email: nextEmail,
       role: nextRole,
+      status: nextStatus,
+      authProvider: nextAuthProvider,
       isActive: nextActive,
       salt: nextSalt,
       passwordHash: nextPasswordHash,
-      updatedAt: new Date().toISOString()
+      updatedAt: nowIso,
+      ...(nextStatus === 'approved'
+        ? {
+            approvedAt: currentStatus !== 'approved' ? nowIso : target.approvedAt || nowIso,
+            approvedBy: currentStatus !== 'approved' ? actor.username : target.approvedBy || actor.username,
+            rejectedAt: undefined,
+            rejectedBy: undefined,
+            rejectionReason: undefined
+          }
+        : nextStatus === 'rejected'
+          ? {
+              rejectedAt: nowIso,
+              rejectedBy: actor.username,
+              rejectionReason: rawRejectionReason || target.rejectionReason || ''
+            }
+          : {})
     };
     writeStoredUsers(users);
 
@@ -1031,7 +1514,11 @@ app.delete(
     const hasEnvAdmin = Boolean(getEnvSuperAdminUser());
     if (!hasEnvAdmin && target.role === 'super_admin') {
       const remainingSuperAdmins = users.filter(
-        u => u.id !== target.id && u.role === 'super_admin' && u.isActive
+        u =>
+          u.id !== target.id &&
+          u.role === 'super_admin' &&
+          u.isActive &&
+          getEffectiveUserStatus(u) === 'approved'
       );
       if (remainingSuperAdmins.length === 0) {
         return res.status(400).json({

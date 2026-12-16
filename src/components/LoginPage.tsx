@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import { AuthUser } from '../types/auth';
+import { auth, googleProvider, signInWithPopup, signOut } from '../firebase';
 import {
+  AlertTriangle,
+  Clock,
   Eye,
   EyeOff,
   Loader2,
   Lock,
   LogIn,
   Mail,
+  ShieldAlert,
   ShieldCheck,
   User,
   UserPlus
@@ -16,6 +20,19 @@ interface LoginPageProps {
   needsSetup: boolean;
   initialError?: string;
   onAuthSuccess: (token: string, user: AuthUser) => void;
+}
+
+interface GoogleStatusNotice {
+  status: 'pending' | 'rejected' | 'locked';
+  isNewRegistration?: boolean;
+  message: string;
+  account?: {
+    fullName?: string;
+    email?: string;
+    username?: string;
+    photoURL?: string;
+    rejectionReason?: string;
+  };
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({
@@ -30,11 +47,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [confirmPassword, setConfirmPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>(initialError);
+  const [googleNotice, setGoogleNotice] = useState<GoogleStatusNotice | null>(null);
 
   const handleSetupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setGoogleNotice(null);
 
     const cleanFullName = fullName.trim();
     const cleanEmail = email.trim().toLowerCase();
@@ -91,6 +111,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setGoogleNotice(null);
 
     const cleanIdentifier = username.trim();
     if (!cleanIdentifier || !password) {
@@ -121,6 +142,57 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       setIsSubmitting(false);
     }
   };
+
+  const handleGoogleSignIn = async () => {
+    setError('');
+    setGoogleNotice(null);
+    setIsGoogleLoading(true);
+
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const idToken = await cred.user.getIdToken();
+
+      const res = await fetch('/api/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken })
+      });
+      const data = await res.json();
+
+      if (res.ok && data.success && data.token && data.user) {
+        onAuthSuccess(data.token, data.user);
+        return;
+      }
+
+      // Sign out client Firebase Auth when access is pending/rejected/locked
+      await signOut(auth).catch(() => {});
+
+      if (data?.status === 'pending' || data?.status === 'rejected' || data?.status === 'locked') {
+        setGoogleNotice({
+          status: data.status,
+          isNewRegistration: Boolean(data.isNewRegistration),
+          message: data.error || 'Tài khoản chưa được phép truy cập hệ thống.',
+          account: data.account
+        });
+        return;
+      }
+
+      setError(data?.error || 'Đăng nhập bằng Google không thành công.');
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setError('Bạn đã đóng cửa sổ chọn tài khoản Google.');
+      } else if (code === 'auth/popup-blocked') {
+        setError('Trình duyệt đã chặn cửa sổ đăng nhập Google. Vui lòng cho phép popup và thử lại.');
+      } else {
+        setError('Không thể xác thực tài khoản Google. Vui lòng thử lại.');
+      }
+    } finally {
+      setIsGoogleLoading(false);
+    }
+  };
+
+  const busy = isSubmitting || isGoogleLoading;
 
   return (
     <div className="min-h-screen flex flex-col justify-center bg-slate-50 text-slate-900 font-sans px-4 py-10">
@@ -155,7 +227,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     Khởi Tạo Tài Khoản Quản Trị Đầu Tiên
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                    Tạo tài khoản Super Admin (Cấp 4) để bắt đầu sử dụng web và tạo thêm người dùng phân quyền tại <strong>/admin</strong>.
+                    Tạo tài khoản Super Admin (Cấp 4) để bắt đầu sử dụng web, tạo người dùng và phê duyệt tài khoản Google tại <strong>/admin</strong>.
                   </p>
                 </div>
               </div>
@@ -282,16 +354,120 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 <div>
                   <h2 className="text-base font-bold text-slate-900">Đăng Nhập Hệ Thống</h2>
                   <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                    Sử dụng tài khoản nội bộ được cấp để truy cập Bảng Kỹ Năng và các chức năng theo phân quyền.
+                    Đăng nhập bằng tài khoản được cấp hoặc đăng ký nhanh bằng tài khoản Google (chờ Admin phê duyệt).
                   </p>
                 </div>
               </div>
+
+              {googleNotice && (
+                <div
+                  className={`p-4 rounded-xl border space-y-2.5 ${
+                    googleNotice.status === 'pending'
+                      ? 'bg-amber-50 border-amber-200 text-amber-900'
+                      : 'bg-rose-50 border-rose-200 text-rose-900'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    {googleNotice.status === 'pending' ? (
+                      <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    ) : googleNotice.status === 'rejected' ? (
+                      <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    )}
+                    <div className="space-y-1 min-w-0">
+                      <div className="text-xs font-extrabold">
+                        {googleNotice.status === 'pending'
+                          ? googleNotice.isNewRegistration
+                            ? 'Đã Đăng Ký Tài Khoản — Chờ Admin Phê Duyệt'
+                            : 'Tài Khoản Đang Chờ Admin Phê Duyệt'
+                          : googleNotice.status === 'rejected'
+                            ? 'Tài Khoản Đã Bị Từ Chối'
+                            : 'Tài Khoản Đang Bị Tạm Khóa'}
+                      </div>
+                      <p className="text-[11px] leading-relaxed opacity-90">{googleNotice.message}</p>
+                    </div>
+                  </div>
+
+                  {googleNotice.account && (
+                    <div className="flex items-center gap-2.5 p-2.5 rounded-lg bg-white/80 border border-black/10">
+                      {googleNotice.account.photoURL ? (
+                        <img
+                          src={googleNotice.account.photoURL}
+                          alt={googleNotice.account.fullName || 'Google Avatar'}
+                          className="w-8 h-8 rounded-full object-cover shrink-0 border border-slate-200"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+                          <User className="w-4 h-4 text-slate-500" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-slate-900 truncate">
+                          {googleNotice.account.fullName}
+                        </div>
+                        <div className="text-[11px] text-slate-600 truncate">
+                          {googleNotice.account.email}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {error && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
                   {error}
                 </div>
               )}
+
+              {/* Google Sign-In & Auto-Registration */}
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  disabled={busy}
+                  className="w-full inline-flex items-center justify-center gap-2.5 px-4 py-2.5 text-xs font-bold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 hover:border-slate-400 disabled:opacity-60 rounded-xl shadow-2xs transition-all cursor-pointer"
+                >
+                  {isGoogleLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                  ) : (
+                    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.09.73-2.49 1.16-4.22 1.16-3.24 0-5.99-2.19-6.97-5.14H1.03v3.14C3.04 21.14 7.21 24 12 24Z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.03 14.01c-.25-.73-.39-1.51-.39-2.31 0-.8.14-1.58.39-2.31V6.25H1.03C.37 7.57 0 9.04 0 11.7s.37 4.13 1.03 5.45l4-3.14Z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 4.75c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.04 2.86 1.03 6.25l4 3.14c.98-2.95 3.73-4.64 6.97-4.64Z"
+                      />
+                    </svg>
+                  )}
+                  <span>
+                    {isGoogleLoading ? 'Đang xác thực Google...' : 'Đăng nhập / Đăng ký với Google'}
+                  </span>
+                </button>
+                <p className="text-[11px] text-slate-500 text-center">
+                  Đăng nhập Google lần đầu sẽ tự động tạo yêu cầu đăng ký để Admin duyệt & cấp quyền.
+                </p>
+              </div>
+
+              <div className="relative flex items-center py-1">
+                <div className="grow border-t border-slate-200" />
+                <span className="shrink mx-3 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                  Hoặc tài khoản nội bộ
+                </span>
+                <div className="grow border-t border-slate-200" />
+              </div>
 
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 <div className="space-y-1.5">
@@ -308,6 +484,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       onChange={e => setUsername(e.target.value)}
                       placeholder="Nhập username hoặc email..."
                       required
+                      disabled={busy}
                       className="w-full pl-9 pr-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                     />
                   </div>
@@ -327,6 +504,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       onChange={e => setPassword(e.target.value)}
                       placeholder="Nhập mật khẩu..."
                       required
+                      disabled={busy}
                       className="w-full pl-9 pr-9 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                     />
                     <button
@@ -342,7 +520,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={busy}
                   className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-xl shadow-xs transition-all cursor-pointer"
                 >
                   {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
