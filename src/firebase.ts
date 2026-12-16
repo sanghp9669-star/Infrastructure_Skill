@@ -1,14 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { 
-  getAuth, 
-  GoogleAuthProvider, 
-  signInWithPopup, 
-  signInWithRedirect,
-  getRedirectResult,
-  signOut, 
-  onAuthStateChanged,
-  User 
-} from 'firebase/auth';
+import { getAuth } from 'firebase/auth';
 import { 
   getFirestore, 
   initializeFirestore,
@@ -68,8 +59,6 @@ export const db = initializeFirestore(
   },
   activeFirebaseConfig.firestoreDatabaseId || undefined
 );
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {
   CREATE = 'create',
@@ -132,12 +121,6 @@ export async function testConnection() {
 testConnection();
 
 export {
-  signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
-  signOut,
-  onAuthStateChanged,
-  type User,
   doc,
   getDoc,
   getDocs,

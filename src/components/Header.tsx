@@ -192,7 +192,7 @@ export const Header: React.FC<HeaderProps> = ({
                   )}
                 </div>
 
-                {currentUser.hasLocalPassword !== false && onOpenChangePassword && (
+                {onOpenChangePassword && (
                   <button
                     type="button"
                     onClick={onOpenChangePassword}

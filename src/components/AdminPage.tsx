@@ -702,19 +702,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </span>
             </div>
 
-            {currentUser.hasLocalPassword !== false && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPwdFeedback(null);
-                  setIsChangePasswordOpen(prev => !prev);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors shadow-2xs cursor-pointer"
-              >
-                <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
-                <span className="hidden sm:inline">Đổi Mật Khẩu</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setPwdFeedback(null);
+                setIsChangePasswordOpen(prev => !prev);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors shadow-2xs cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
+              <span className="hidden sm:inline">Đổi Mật Khẩu</span>
+            </button>
 
             <button
               type="button"
@@ -740,7 +738,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* Change Personal Password Panel */}
-        {isChangePasswordOpen && currentUser.hasLocalPassword !== false && (
+        {isChangePasswordOpen && (
           <div className="bg-white rounded-2xl border border-indigo-200 shadow-xs p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -875,7 +873,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               })}
             </div>
 
-            {/* Pending Google Registrations Approval Queue */}
+            {/* Pending Local Registrations Approval Queue */}
             {pendingUsers.length > 0 && (
               <div className="bg-amber-50/70 rounded-2xl border border-amber-200 shadow-2xs overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-3 bg-amber-100/50">
@@ -885,7 +883,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </div>
                     <div>
                       <h2 className="text-sm font-extrabold text-amber-950">
-                        Tài Khoản Google Mới Chờ Phê Duyệt ({pendingUsers.length})
+                        Tài Khoản Đăng Ký Mới Chờ Phê Duyệt ({pendingUsers.length})
                       </h2>
                       <p className="text-[11px] text-amber-800">
                         Chọn cấp độ phân quyền (Role) và nhấn Phê duyệt để cho phép người dùng đăng nhập hệ thống.
@@ -904,23 +902,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 bg-white/80"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          {u.photoURL ? (
-                            <img
-                              src={u.photoURL}
-                              alt={u.fullName}
-                              className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0"
-                              referrerPolicy="no-referrer"
-                            />
-                          ) : (
-                            <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
-                              <User className="w-4 h-4" />
-                            </div>
-                          )}
+                          <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                            <User className="w-4 h-4" />
+                          </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="text-xs font-extrabold text-slate-900">{u.fullName}</span>
-                              <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">
-                                Google
+                              <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                                Chờ duyệt
                               </span>
                             </div>
                             <div className="text-[11px] text-slate-600 truncate">
@@ -1238,7 +1227,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         const isBusy = busyUserId === u.id;
                         const roleMeta = ROLE_HIERARCHY[u.role];
                         const statusVal = u.status || 'approved';
-                        const providerVal = u.authProvider || 'local';
 
                         return (
                           <React.Fragment key={u.id}>
@@ -1248,25 +1236,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               </td>
                               <td className="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap">
                                 <div className="flex items-center gap-2">
-                                  {u.photoURL && (
-                                    <img
-                                      src={u.photoURL}
-                                      alt={u.fullName}
-                                      className="w-6 h-6 rounded-full object-cover border border-slate-200 shrink-0"
-                                      referrerPolicy="no-referrer"
-                                    />
-                                  )}
                                   <span>{u.fullName}</span>
-                                  {providerVal === 'google' && (
-                                    <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">
-                                      Google
-                                    </span>
-                                  )}
-                                  {providerVal === 'both' && (
-                                    <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-bold">
-                                      Google + Nội bộ
-                                    </span>
-                                  )}
                                   {isSelf && (
                                     <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
                                       Bạn
@@ -1367,20 +1337,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                       </button>
                                     )}
 
-                                    {u.hasLocalPassword !== false && (
-                                      <button
-                                        type="button"
-                                        disabled={isBusy}
-                                        onClick={() => {
-                                          setResetPwdUserId(resetPwdUserId === u.id ? null : u.id);
-                                          setResetPwdValue('');
-                                        }}
-                                        className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors cursor-pointer"
-                                        title="Đặt lại mật khẩu"
-                                      >
-                                        <KeyRound className="w-3.5 h-3.5" />
-                                      </button>
-                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => {
+                                        setResetPwdUserId(resetPwdUserId === u.id ? null : u.id);
+                                        setResetPwdValue('');
+                                      }}
+                                      className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors cursor-pointer"
+                                      title="Đặt lại mật khẩu"
+                                    >
+                                      <KeyRound className="w-3.5 h-3.5" />
+                                    </button>
 
                                     {confirmDeleteUserId === u.id ? (
                                       <div className="inline-flex items-center gap-1 ml-1">
@@ -1413,25 +1381,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                     )}
                                   </div>
                                 ) : isSelf ? (
-                                  currentUser.hasLocalPassword !== false ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setPwdFeedback(null);
-                                        setIsChangePasswordOpen(true);
-                                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                                      }}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-lg transition-colors cursor-pointer"
-                                      title="Đổi mật khẩu tài khoản của bạn"
-                                    >
-                                      <KeyRound className="w-3 h-3" />
-                                      <span>Đổi mật khẩu</span>
-                                    </button>
-                                  ) : (
-                                    <span className="text-[11px] text-slate-400 italic">
-                                      Tài khoản hiện tại
-                                    </span>
-                                  )
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPwdFeedback(null);
+                                      setIsChangePasswordOpen(true);
+                                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-lg transition-colors cursor-pointer"
+                                    title="Đổi mật khẩu tài khoản của bạn"
+                                  >
+                                    <KeyRound className="w-3 h-3" />
+                                    <span>Đổi mật khẩu</span>
+                                  </button>
                                 ) : (
                                   <span className="text-[11px] text-slate-400 italic">
                                     Cần Super Admin
