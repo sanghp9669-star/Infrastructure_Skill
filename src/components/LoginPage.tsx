@@ -1,9 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { AuthUser } from '../types/auth';
-import { auth, googleProvider, signInWithPopup, signOut } from '../firebase';
+import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  auth,
+  getRedirectResult,
+  googleProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut
+} from '../firebase';
 import {
   AlertTriangle,
+  Check,
   Clock,
+  Copy,
+  ExternalLink,
   Eye,
   EyeOff,
   Loader2,
@@ -40,6 +51,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   initialError = '',
   onAuthSuccess
 }) => {
+  const [setupModeTab, setSetupModeTab] = useState<'setup' | 'google'>('setup');
   const [fullName, setFullName] = useState<string>('');
   const [email, setEmail] = useState<string>('');
   const [username, setUsername] = useState<string>(needsSetup ? 'admin' : '');
@@ -49,11 +61,102 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>(initialError);
+  const [unauthorizedHost, setUnauthorizedHost] = useState<string>('');
+  const [copiedHost, setCopiedHost] = useState<boolean>(false);
+  const [offerRedirectFallback, setOfferRedirectFallback] = useState<boolean>(false);
   const [googleNotice, setGoogleNotice] = useState<GoogleStatusNotice | null>(null);
+
+  const exchangeGoogleIdToken = useCallback(
+    async (idToken: string) => {
+      const res = await fetch('/api/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken })
+      });
+
+      const rawText = await res.text();
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+
+      if (res.ok && data?.success && data?.token && data?.user) {
+        onAuthSuccess(data.token, data.user);
+        return;
+      }
+
+      // Sign out client Firebase Auth when access is pending/rejected/locked or invalid
+      await signOut(auth).catch(() => {});
+
+      if (data?.status === 'pending' || data?.status === 'rejected' || data?.status === 'locked') {
+        if (needsSetup) {
+          setSetupModeTab('google');
+        }
+        setGoogleNotice({
+          status: data.status,
+          isNewRegistration: Boolean(data.isNewRegistration),
+          message: data.error || 'Tài khoản chưa được phép truy cập hệ thống.',
+          account: data.account
+        });
+        return;
+      }
+
+      if (!data && rawText.trim().startsWith('<')) {
+        setError(
+          `Máy chủ / Reverse Proxy trả về trang lỗi HTML (HTTP ${res.status}) tại /api/auth/google. Vui lòng kiểm tra cấu hình proxy cho đường dẫn /api/*.`
+        );
+        return;
+      }
+
+      setError(
+        data?.error ||
+          `Đăng nhập bằng Google không thành công (HTTP ${res.status}).`
+      );
+    },
+    [needsSetup, onAuthSuccess]
+  );
+
+  // Complete Google redirect flow if user used the popup-blocked redirect fallback
+  useEffect(() => {
+    let cancelled = false;
+    async function checkRedirectResult() {
+      try {
+        const result = await getRedirectResult(auth);
+        if (!result || cancelled) return;
+        setIsGoogleLoading(true);
+        const idToken = await result.user.getIdToken();
+        if (!cancelled) {
+          await exchangeGoogleIdToken(idToken);
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          const code = typeof err?.code === 'string' ? err.code : '';
+          if (code === 'auth/unauthorized-domain' && typeof window !== 'undefined') {
+            setUnauthorizedHost(window.location.hostname);
+          }
+          if (code) {
+            setError(`Không thể hoàn tất xác thực Google chuyển hướng (${code}).`);
+          }
+        }
+      } finally {
+        if (!cancelled) {
+          setIsGoogleLoading(false);
+        }
+      }
+    }
+    checkRedirectResult();
+    return () => {
+      cancelled = true;
+    };
+  }, [exchangeGoogleIdToken]);
 
   const handleSetupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setUnauthorizedHost('');
+    setOfferRedirectFallback(false);
     setGoogleNotice(null);
 
     const cleanFullName = fullName.trim();
@@ -111,6 +214,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setUnauthorizedHost('');
+    setOfferRedirectFallback(false);
     setGoogleNotice(null);
 
     const cleanIdentifier = username.trim();
@@ -143,85 +248,249 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
+  const handleGoogleError = (err: any) => {
+    console.error('[GoogleAuth] Error:', err);
+    const code = typeof err?.code === 'string' ? err.code : '';
+    const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+    const isInsecureHttp =
+      typeof window !== 'undefined' &&
+      window.location.protocol === 'http:' &&
+      currentHost !== 'localhost' &&
+      currentHost !== '127.0.0.1';
+
+    if (code === 'auth/unauthorized-domain') {
+      setUnauthorizedHost(currentHost);
+      setError(
+        `Tên miền "${currentHost}" chưa được cấp phép trong Firebase Authentication (Authorized domains).`
+      );
+    } else if (code === 'auth/operation-not-allowed') {
+      setError(
+        'Phương thức đăng nhập Google chưa được bật trong Firebase Authentication (Sign-in method → Google).'
+      );
+    } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      setError('Cửa sổ đăng nhập Google đã bị đóng trước khi hoàn tất.');
+    } else if (code === 'auth/popup-blocked') {
+      setOfferRedirectFallback(true);
+      setError(
+        'Trình duyệt đã chặn cửa sổ popup đăng nhập Google. Bạn có thể cho phép popup hoặc dùng nút chuyển hướng bên dưới.'
+      );
+    } else if (
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      code === 'auth/web-storage-unsupported'
+    ) {
+      setError(
+        isInsecureHttp
+          ? `Trình duyệt không hỗ trợ đăng nhập Google qua HTTP không mã hóa (${window.location.origin}). Vui lòng triển khai HTTPS cho máy chủ thật.`
+          : 'Môi trường trình duyệt hiện tại đang chặn Web Storage hoặc cookie bên thứ ba cần thiết cho Google Sign-In.'
+      );
+    } else if (code === 'auth/network-request-failed') {
+      setError(
+        'Không thể kết nối tới máy chủ xác thực Google (kiểm tra tường lửa, DNS hoặc trình chặn nội dung chặn googleapis.com / accounts.google.com).'
+      );
+    } else {
+      setError(
+        code
+          ? `Không thể xác thực tài khoản Google (${code}).${isInsecureHttp ? ' Lưu ý: máy chủ thật cần chạy HTTPS.' : ''} Vui lòng thử lại.`
+          : 'Không thể xác thực tài khoản Google. Vui lòng thử lại.'
+      );
+    }
+  };
+
   const handleGoogleSignIn = async () => {
     setError('');
+    setUnauthorizedHost('');
+    setOfferRedirectFallback(false);
     setGoogleNotice(null);
     setIsGoogleLoading(true);
 
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const idToken = await cred.user.getIdToken();
-
-      const res = await fetch('/api/auth/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken })
-      });
-
-      const rawText = await res.text();
-      let data: any = null;
-      try {
-        data = rawText ? JSON.parse(rawText) : null;
-      } catch {
-        data = null;
-      }
-
-      if (res.ok && data?.success && data?.token && data?.user) {
-        onAuthSuccess(data.token, data.user);
-        return;
-      }
-
-      // Sign out client Firebase Auth when access is pending/rejected/locked
-      await signOut(auth).catch(() => {});
-
-      if (data?.status === 'pending' || data?.status === 'rejected' || data?.status === 'locked') {
-        setGoogleNotice({
-          status: data.status,
-          isNewRegistration: Boolean(data.isNewRegistration),
-          message: data.error || 'Tài khoản chưa được phép truy cập hệ thống.',
-          account: data.account
-        });
-        return;
-      }
-
-      setError(
-        data?.error ||
-          `Đăng nhập bằng Google không thành công (HTTP ${res.status}).`
-      );
+      await exchangeGoogleIdToken(idToken);
     } catch (err: any) {
-      console.error('[GoogleAuth] Error:', err);
-      const code = typeof err?.code === 'string' ? err.code : '';
-      const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
-
-      if (code === 'auth/unauthorized-domain') {
-        setError(
-          `Tên miền "${currentHost}" chưa được cấp phép trong Firebase Authentication (Authorized domains). Vui lòng thêm "${currentHost}" vào Firebase Console → Authentication → Settings → Authorized domains.`
-        );
-      } else if (code === 'auth/operation-not-allowed') {
-        setError(
-          'Phương thức đăng nhập Google chưa được bật trong Firebase Authentication (Sign-in method → Google).'
-        );
-      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setError('Cửa sổ đăng nhập Google đã bị đóng trước khi hoàn tất.');
-      } else if (code === 'auth/popup-blocked') {
-        setError('Trình duyệt đã chặn cửa sổ đăng nhập Google. Vui lòng cho phép popup và thử lại.');
-      } else if (code === 'auth/network-request-failed') {
-        setError(
-          'Không thể kết nối tới máy chủ xác thực Google (kiểm tra tường lửa, DNS hoặc trình chặn nội dung).'
-        );
-      } else {
-        setError(
-          code
-            ? `Không thể xác thực tài khoản Google (${code}). Vui lòng thử lại.`
-            : 'Không thể xác thực tài khoản Google. Vui lòng thử lại.'
-        );
-      }
+      handleGoogleError(err);
     } finally {
       setIsGoogleLoading(false);
     }
   };
 
+  const handleGoogleRedirectFallback = async () => {
+    setError('');
+    setOfferRedirectFallback(false);
+    setIsGoogleLoading(true);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err: any) {
+      setIsGoogleLoading(false);
+      handleGoogleError(err);
+    }
+  };
+
+  const handleCopyHost = async () => {
+    if (!unauthorizedHost || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(unauthorizedHost);
+      setCopiedHost(true);
+      setTimeout(() => setCopiedHost(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   const busy = isSubmitting || isGoogleLoading;
+  const firebaseAuthSettingsUrl = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
+
+  const renderGoogleNoticesAndErrors = () => (
+    <>
+      {googleNotice && (
+        <div
+          className={`p-4 rounded-xl border space-y-2.5 ${
+            googleNotice.status === 'pending'
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            {googleNotice.status === 'pending' ? (
+              <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            ) : googleNotice.status === 'rejected' ? (
+              <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            )}
+            <div className="space-y-1 min-w-0">
+              <div className="text-xs font-extrabold">
+                {googleNotice.status === 'pending'
+                  ? googleNotice.isNewRegistration
+                    ? 'Đã Đăng Ký Tài Khoản — Chờ Admin Phê Duyệt'
+                    : 'Tài Khoản Đang Chờ Admin Phê Duyệt'
+                  : googleNotice.status === 'rejected'
+                    ? 'Tài Khoản Đã Bị Từ Chối'
+                    : 'Tài Khoản Đang Bị Tạm Khóa'}
+              </div>
+              <p className="text-[11px] leading-relaxed opacity-90">{googleNotice.message}</p>
+            </div>
+          </div>
+
+          {googleNotice.account && (
+            <div className="flex items-center gap-2.5 p-2.5 rounded-lg bg-white/80 border border-black/10">
+              {googleNotice.account.photoURL ? (
+                <img
+                  src={googleNotice.account.photoURL}
+                  alt={googleNotice.account.fullName || 'Google Avatar'}
+                  className="w-8 h-8 rounded-full object-cover shrink-0 border border-slate-200"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+                  <User className="w-4 h-4 text-slate-500" />
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-bold text-slate-900 truncate">
+                  {googleNotice.account.fullName}
+                </div>
+                <div className="text-[11px] text-slate-600 truncate">
+                  {googleNotice.account.email}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {error && (
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-2.5">
+          <p className="font-medium leading-relaxed">{error}</p>
+
+          {unauthorizedHost && (
+            <div className="p-2.5 rounded-lg bg-white border border-rose-200 space-y-2 text-[11px] text-slate-700">
+              <p className="font-semibold text-slate-900">
+                Hướng dẫn khắc phục trên server thật:
+              </p>
+              <ol className="list-decimal pl-4 space-y-1">
+                <li>
+                  Sao chép tên miền máy chủ:
+                  <span className="inline-flex items-center gap-1 ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[11px] text-slate-900">
+                    {unauthorizedHost}
+                    <button
+                      type="button"
+                      onClick={handleCopyHost}
+                      className="text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                      title="Sao chép tên miền"
+                    >
+                      {copiedHost ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    </button>
+                  </span>
+                </li>
+                <li>
+                  Mở <strong>Authorized domains</strong> trong Firebase Console và thêm tên miền trên.
+                </li>
+              </ol>
+              <a
+                href={firebaseAuthSettingsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:text-indigo-800 underline"
+              >
+                <span>Mở Firebase Authentication Settings</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          )}
+
+          {offerRedirectFallback && (
+            <button
+              type="button"
+              onClick={handleGoogleRedirectFallback}
+              disabled={busy}
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-bold text-indigo-700 bg-white border border-indigo-200 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
+            >
+              <span>Đăng nhập Google bằng chuyển hướng (Redirect)</span>
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  const renderGoogleButtonBlock = (helperNote: string) => (
+    <div className="space-y-2">
+      <button
+        type="button"
+        onClick={handleGoogleSignIn}
+        disabled={busy}
+        className="w-full inline-flex items-center justify-center gap-2.5 px-4 py-2.5 text-xs font-bold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 hover:border-slate-400 disabled:opacity-60 rounded-xl shadow-2xs transition-all cursor-pointer"
+      >
+        {isGoogleLoading ? (
+          <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+        ) : (
+          <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              fill="#4285F4"
+              d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+            />
+            <path
+              fill="#34A853"
+              d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.09.73-2.49 1.16-4.22 1.16-3.24 0-5.99-2.19-6.97-5.14H1.03v3.14C3.04 21.14 7.21 24 12 24Z"
+            />
+            <path
+              fill="#FBBC05"
+              d="M5.03 14.01c-.25-.73-.39-1.51-.39-2.31 0-.8.14-1.58.39-2.31V6.25H1.03C.37 7.57 0 9.04 0 11.7s.37 4.13 1.03 5.45l4-3.14Z"
+            />
+            <path
+              fill="#EA4335"
+              d="M12 4.75c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.04 2.86 1.03 6.25l4 3.14c.98-2.95 3.73-4.64 6.97-4.64Z"
+            />
+          </svg>
+        )}
+        <span>
+          {isGoogleLoading ? 'Đang xác thực Google...' : 'Đăng nhập / Đăng ký với Google'}
+        </span>
+      </button>
+      <p className="text-[11px] text-slate-500 text-center">{helperNote}</p>
+    </div>
+  );
 
   return (
     <div className="min-h-screen flex flex-col justify-center bg-slate-50 text-slate-900 font-sans px-4 py-10">
@@ -247,132 +516,185 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 sm:p-7 space-y-5">
           {needsSetup ? (
             <>
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-200 flex items-center justify-center shrink-0">
-                  <UserPlus className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Khởi Tạo Tài Khoản Quản Trị Đầu Tiên
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                    Tạo tài khoản Super Admin (Cấp 4) để bắt đầu sử dụng web, tạo người dùng và phê duyệt tài khoản Google tại <strong>/admin</strong>.
-                  </p>
-                </div>
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSetupModeTab('setup');
+                    setError('');
+                  }}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                    setupModeTab === 'setup'
+                      ? 'bg-white text-indigo-700 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Khởi Tạo Admin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSetupModeTab('google');
+                    setError('');
+                  }}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                    setupModeTab === 'google'
+                      ? 'bg-white text-indigo-700 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Đăng Ký Google
+                </button>
               </div>
 
-              {error && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
-                  {error}
-                </div>
-              )}
-
-              <form onSubmit={handleSetupSubmit} className="space-y-3.5">
-                <div className="space-y-1">
-                  <label htmlFor="setup-fullname" className="block text-xs font-bold text-slate-700">
-                    Họ và tên
-                  </label>
-                  <div className="relative">
-                    <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      id="setup-fullname"
-                      type="text"
-                      value={fullName}
-                      onChange={e => setFullName(e.target.value)}
-                      placeholder="vd: Nguyễn Văn A"
-                      required
-                      className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                    />
+              {setupModeTab === 'setup' ? (
+                <>
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-200 flex items-center justify-center shrink-0">
+                      <UserPlus className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">
+                        Khởi Tạo Tài Khoản Quản Trị Đầu Tiên
+                      </h2>
+                      <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                        Tạo tài khoản Super Admin (Cấp 4) để bắt đầu sử dụng web, tạo người dùng và phê duyệt tài khoản Google tại <strong>/admin</strong>.
+                      </p>
+                    </div>
                   </div>
-                </div>
 
-                <div className="space-y-1">
-                  <label htmlFor="setup-email" className="block text-xs font-bold text-slate-700">
-                    Email
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      id="setup-email"
-                      type="email"
-                      value={email}
-                      onChange={e => setEmail(e.target.value)}
-                      placeholder="vd: admin@viendat.com"
-                      required
-                      className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                    />
-                  </div>
-                </div>
+                  {renderGoogleNoticesAndErrors()}
 
-                <div className="space-y-1">
-                  <label htmlFor="setup-username" className="block text-xs font-bold text-slate-700">
-                    Tên đăng nhập (Username)
-                  </label>
-                  <input
-                    id="setup-username"
-                    type="text"
-                    autoComplete="username"
-                    value={username}
-                    onChange={e => setUsername(e.target.value)}
-                    placeholder="vd: admin"
-                    required
-                    className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                  />
-                </div>
+                  <form onSubmit={handleSetupSubmit} className="space-y-3.5">
+                    <div className="space-y-1">
+                      <label htmlFor="setup-fullname" className="block text-xs font-bold text-slate-700">
+                        Họ và tên
+                      </label>
+                      <div className="relative">
+                        <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          id="setup-fullname"
+                          type="text"
+                          value={fullName}
+                          onChange={e => setFullName(e.target.value)}
+                          placeholder="vd: Nguyễn Văn A"
+                          required
+                          className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                        />
+                      </div>
+                    </div>
 
-                <div className="space-y-1">
-                  <label htmlFor="setup-password" className="block text-xs font-bold text-slate-700">
-                    Mật khẩu (tối thiểu 8 ký tự)
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="setup-password"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      value={password}
-                      onChange={e => setPassword(e.target.value)}
-                      placeholder="Nhập mật khẩu..."
-                      required
-                      minLength={8}
-                      className="w-full pl-3.5 pr-9 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                    />
+                    <div className="space-y-1">
+                      <label htmlFor="setup-email" className="block text-xs font-bold text-slate-700">
+                        Email
+                      </label>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          id="setup-email"
+                          type="email"
+                          value={email}
+                          onChange={e => setEmail(e.target.value)}
+                          placeholder="vd: admin@viendat.com"
+                          required
+                          className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="setup-username" className="block text-xs font-bold text-slate-700">
+                        Tên đăng nhập (Username)
+                      </label>
+                      <input
+                        id="setup-username"
+                        type="text"
+                        autoComplete="username"
+                        value={username}
+                        onChange={e => setUsername(e.target.value)}
+                        placeholder="vd: admin"
+                        required
+                        className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="setup-password" className="block text-xs font-bold text-slate-700">
+                        Mật khẩu (tối thiểu 8 ký tự)
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="setup-password"
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
+                          value={password}
+                          onChange={e => setPassword(e.target.value)}
+                          placeholder="Nhập mật khẩu..."
+                          required
+                          minLength={8}
+                          className="w-full pl-3.5 pr-9 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(prev => !prev)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                          aria-label="Hiện hoặc ẩn mật khẩu"
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="setup-confirm" className="block text-xs font-bold text-slate-700">
+                        Xác nhận mật khẩu
+                      </label>
+                      <input
+                        id="setup-confirm"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={confirmPassword}
+                        onChange={e => setConfirmPassword(e.target.value)}
+                        placeholder="Nhập lại mật khẩu..."
+                        required
+                        minLength={8}
+                        className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                      />
+                    </div>
+
                     <button
-                      type="button"
-                      onClick={() => setShowPassword(prev => !prev)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
-                      aria-label="Hiện hoặc ẩn mật khẩu"
+                      type="submit"
+                      disabled={busy}
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-xl shadow-xs transition-all cursor-pointer mt-2"
                     >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+                      <span>{isSubmitting ? 'Đang khởi tạo...' : 'Tạo Tài Khoản & Đăng Nhập'}</span>
                     </button>
+                  </form>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center shrink-0">
+                      <Clock className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">
+                        Đăng Ký Tài Khoản Google
+                      </h2>
+                      <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                        Hệ thống chưa có Admin được thiết lập. Bạn vẫn có thể gửi yêu cầu đăng ký bằng Google trước; tài khoản sẽ được duyệt sau khi Admin khởi tạo xong.
+                      </p>
+                    </div>
                   </div>
-                </div>
 
-                <div className="space-y-1">
-                  <label htmlFor="setup-confirm" className="block text-xs font-bold text-slate-700">
-                    Xác nhận mật khẩu
-                  </label>
-                  <input
-                    id="setup-confirm"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={e => setConfirmPassword(e.target.value)}
-                    placeholder="Nhập lại mật khẩu..."
-                    required
-                    minLength={8}
-                    className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                  />
-                </div>
+                  {renderGoogleNoticesAndErrors()}
 
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-xl shadow-xs transition-all cursor-pointer mt-2"
-                >
-                  {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-                  <span>{isSubmitting ? 'Đang khởi tạo...' : 'Tạo Tài Khoản & Đăng Nhập'}</span>
-                </button>
-              </form>
+                  {renderGoogleButtonBlock(
+                    'Đăng nhập Google lần đầu sẽ tự động tạo yêu cầu đăng ký để Admin duyệt & cấp quyền.'
+                  )}
+                </>
+              )}
             </>
           ) : (
             <>
@@ -388,107 +710,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 </div>
               </div>
 
-              {googleNotice && (
-                <div
-                  className={`p-4 rounded-xl border space-y-2.5 ${
-                    googleNotice.status === 'pending'
-                      ? 'bg-amber-50 border-amber-200 text-amber-900'
-                      : 'bg-rose-50 border-rose-200 text-rose-900'
-                  }`}
-                >
-                  <div className="flex items-start gap-2.5">
-                    {googleNotice.status === 'pending' ? (
-                      <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                    ) : googleNotice.status === 'rejected' ? (
-                      <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                    ) : (
-                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                    )}
-                    <div className="space-y-1 min-w-0">
-                      <div className="text-xs font-extrabold">
-                        {googleNotice.status === 'pending'
-                          ? googleNotice.isNewRegistration
-                            ? 'Đã Đăng Ký Tài Khoản — Chờ Admin Phê Duyệt'
-                            : 'Tài Khoản Đang Chờ Admin Phê Duyệt'
-                          : googleNotice.status === 'rejected'
-                            ? 'Tài Khoản Đã Bị Từ Chối'
-                            : 'Tài Khoản Đang Bị Tạm Khóa'}
-                      </div>
-                      <p className="text-[11px] leading-relaxed opacity-90">{googleNotice.message}</p>
-                    </div>
-                  </div>
-
-                  {googleNotice.account && (
-                    <div className="flex items-center gap-2.5 p-2.5 rounded-lg bg-white/80 border border-black/10">
-                      {googleNotice.account.photoURL ? (
-                        <img
-                          src={googleNotice.account.photoURL}
-                          alt={googleNotice.account.fullName || 'Google Avatar'}
-                          className="w-8 h-8 rounded-full object-cover shrink-0 border border-slate-200"
-                          referrerPolicy="no-referrer"
-                        />
-                      ) : (
-                        <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
-                          <User className="w-4 h-4 text-slate-500" />
-                        </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-slate-900 truncate">
-                          {googleNotice.account.fullName}
-                        </div>
-                        <div className="text-[11px] text-slate-600 truncate">
-                          {googleNotice.account.email}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {error && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
-                  {error}
-                </div>
-              )}
+              {renderGoogleNoticesAndErrors()}
 
               {/* Google Sign-In & Auto-Registration */}
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={handleGoogleSignIn}
-                  disabled={busy}
-                  className="w-full inline-flex items-center justify-center gap-2.5 px-4 py-2.5 text-xs font-bold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 hover:border-slate-400 disabled:opacity-60 rounded-xl shadow-2xs transition-all cursor-pointer"
-                >
-                  {isGoogleLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
-                  ) : (
-                    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                      <path
-                        fill="#4285F4"
-                        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                      />
-                      <path
-                        fill="#34A853"
-                        d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.09.73-2.49 1.16-4.22 1.16-3.24 0-5.99-2.19-6.97-5.14H1.03v3.14C3.04 21.14 7.21 24 12 24Z"
-                      />
-                      <path
-                        fill="#FBBC05"
-                        d="M5.03 14.01c-.25-.73-.39-1.51-.39-2.31 0-.8.14-1.58.39-2.31V6.25H1.03C.37 7.57 0 9.04 0 11.7s.37 4.13 1.03 5.45l4-3.14Z"
-                      />
-                      <path
-                        fill="#EA4335"
-                        d="M12 4.75c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.04 2.86 1.03 6.25l4 3.14c.98-2.95 3.73-4.64 6.97-4.64Z"
-                      />
-                    </svg>
-                  )}
-                  <span>
-                    {isGoogleLoading ? 'Đang xác thực Google...' : 'Đăng nhập / Đăng ký với Google'}
-                  </span>
-                </button>
-                <p className="text-[11px] text-slate-500 text-center">
-                  Đăng nhập Google lần đầu sẽ tự động tạo yêu cầu đăng ký để Admin duyệt & cấp quyền.
-                </p>
-              </div>
+              {renderGoogleButtonBlock(
+                'Đăng nhập Google lần đầu sẽ tự động tạo yêu cầu đăng ký để Admin duyệt & cấp quyền.'
+              )}
 
               <div className="relative flex items-center py-1">
                 <div className="grow border-t border-slate-200" />

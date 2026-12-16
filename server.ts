@@ -263,7 +263,8 @@ const GOOGLE_SECURETOKEN_CERTS_URL =
 
 let cachedFirebaseProjectId: string | null = null;
 function getFirebaseProjectId(): string {
-  if (cachedFirebaseProjectId !== null) return cachedFirebaseProjectId;
+  if (cachedFirebaseProjectId) return cachedFirebaseProjectId;
+  const envProjectId = (process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || '').trim();
   const candidatePaths = [
     path.resolve(process.cwd(), 'firebase-applet-config.json'),
     path.resolve(path.dirname(new URL(import.meta.url).pathname), 'firebase-applet-config.json')
@@ -282,8 +283,11 @@ function getFirebaseProjectId(): string {
       // try next path
     }
   }
-  console.warn('[auth/google] Missing projectId in firebase-applet-config.json');
-  cachedFirebaseProjectId = '';
+  if (envProjectId) {
+    cachedFirebaseProjectId = envProjectId;
+    return envProjectId;
+  }
+  console.warn('[auth/google] Missing projectId in firebase-applet-config.json and FIREBASE_PROJECT_ID');
   return '';
 }
 
@@ -325,20 +329,44 @@ interface VerifiedGoogleUser {
   picture?: string;
 }
 
-async function verifyGoogleFirebaseIdToken(idToken: string): Promise<VerifiedGoogleUser | null> {
+interface GoogleVerifyResult {
+  user?: VerifiedGoogleUser;
+  httpStatus?: number;
+  code?: string;
+  error?: string;
+}
+
+async function verifyGoogleFirebaseIdToken(idToken: string): Promise<GoogleVerifyResult> {
   const projectId = getFirebaseProjectId();
-  if (!projectId || !idToken || typeof idToken !== 'string' || idToken.length > 8192) {
-    console.warn('[auth/google] Missing projectId or invalid token length');
-    return null;
+  if (!projectId) {
+    return {
+      httpStatus: 500,
+      code: 'SERVER_FIREBASE_NOT_CONFIGURED',
+      error: 'Máy chủ thiếu cấu hình Firebase projectId (firebase-applet-config.json).'
+    };
+  }
+  if (!idToken || typeof idToken !== 'string' || idToken.length > 8192) {
+    console.warn('[auth/google] Invalid token length');
+    return {
+      httpStatus: 401,
+      code: 'INVALID_TOKEN',
+      error: 'Mã xác thực Google không hợp lệ.'
+    };
   }
 
   const parts = idToken.split('.');
   if (parts.length !== 3) {
     console.warn('[auth/google] Malformed JWT format');
-    return null;
+    return {
+      httpStatus: 401,
+      code: 'INVALID_TOKEN',
+      error: 'Định dạng mã xác thực Google không hợp lệ.'
+    };
   }
   const [headerB64, payloadB64, sigB64] = parts;
-  if (!headerB64 || !payloadB64 || !sigB64) return null;
+  if (!headerB64 || !payloadB64 || !sigB64) {
+    return { httpStatus: 401, code: 'INVALID_TOKEN', error: 'Mã xác thực Google bị thiếu dữ liệu.' };
+  }
 
   let header: Record<string, unknown>;
   let payload: Record<string, unknown>;
@@ -347,20 +375,27 @@ async function verifyGoogleFirebaseIdToken(idToken: string): Promise<VerifiedGoo
     payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
   } catch {
     console.warn('[auth/google] Failed to decode JWT base64url segments');
-    return null;
+    return { httpStatus: 401, code: 'INVALID_TOKEN', error: 'Không thể giải mã phiên đăng nhập Google.' };
   }
 
   if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
     console.warn('[auth/google] Unsupported JWT header alg/kid');
-    return null;
+    return { httpStatus: 401, code: 'INVALID_TOKEN', error: 'Thuật toán chữ ký Google không hợp lệ.' };
   }
 
   const nowSec = Math.floor(Date.now() / 1000);
   const expectedIssuer = `https://securetoken.google.com/${projectId}`;
 
+  if (payload.aud !== projectId || payload.iss !== expectedIssuer) {
+    console.warn('[auth/google] JWT audience/issuer mismatch', { aud: payload.aud, expected: projectId });
+    return {
+      httpStatus: 401,
+      code: 'PROJECT_MISMATCH',
+      error: 'Cấu hình Firebase project giữa giao diện và máy chủ không khớp.'
+    };
+  }
+
   if (
-    payload.aud !== projectId ||
-    payload.iss !== expectedIssuer ||
     typeof payload.sub !== 'string' ||
     payload.sub.length === 0 ||
     payload.sub.length > 128 ||
@@ -371,17 +406,25 @@ async function verifyGoogleFirebaseIdToken(idToken: string): Promise<VerifiedGoo
     (payload.auth_time !== undefined &&
       (typeof payload.auth_time !== 'number' || payload.auth_time > nowSec + 300))
   ) {
-    console.warn('[auth/google] JWT claim validation failed');
-    return null;
+    console.warn('[auth/google] JWT timing/subject claim validation failed');
+    return {
+      httpStatus: 401,
+      code: 'TOKEN_EXPIRED',
+      error: 'Phiên xác thực Google đã hết hạn hoặc đồng hồ máy chủ bị lệch giờ. Vui lòng thử lại.'
+    };
   }
 
   if (payload.email_verified !== true || typeof payload.email !== 'string') {
     console.warn('[auth/google] Unverified or missing email claim');
-    return null;
+    return {
+      httpStatus: 403,
+      code: 'EMAIL_NOT_VERIFIED',
+      error: 'Email Google chưa được xác minh. Vui lòng sử dụng tài khoản Google đã xác thực email.'
+    };
   }
   const normalizedEmail = payload.email.trim().toLowerCase();
   if (!isValidEmail(normalizedEmail)) {
-    return null;
+    return { httpStatus: 400, code: 'INVALID_EMAIL', error: 'Địa chỉ email Google không hợp lệ.' };
   }
 
   let certs = await fetchGoogleSecureTokenCerts(false);
@@ -392,7 +435,7 @@ async function verifyGoogleFirebaseIdToken(idToken: string): Promise<VerifiedGoo
   }
   if (!certPem || typeof certPem !== 'string') {
     console.warn('[auth/google] Unknown signing key kid');
-    return null;
+    return { httpStatus: 401, code: 'UNKNOWN_SIGNING_KEY', error: 'Không tìm thấy khóa xác thực chữ ký Google.' };
   }
 
   const verifier = crypto.createVerify('RSA-SHA256');
@@ -407,17 +450,19 @@ async function verifyGoogleFirebaseIdToken(idToken: string): Promise<VerifiedGoo
   }
   if (!signatureValid) {
     console.warn('[auth/google] JWT RSA-SHA256 signature verification failed');
-    return null;
+    return { httpStatus: 401, code: 'INVALID_SIGNATURE', error: 'Chữ ký xác thực Google không hợp lệ.' };
   }
 
   const fallbackName = normalizedEmail.split('@')[0] || 'Google User';
   const displayName = clampStr(payload.name, 100, fallbackName);
 
   return {
-    uid: payload.sub,
-    email: normalizedEmail,
-    name: displayName.length >= 2 ? displayName : fallbackName.padEnd(2, '_'),
-    picture: sanitizeHttpsUrl(payload.picture)
+    user: {
+      uid: payload.sub,
+      email: normalizedEmail,
+      name: displayName.length >= 2 ? displayName : fallbackName.padEnd(2, '_'),
+      picture: sanitizeHttpsUrl(payload.picture)
+    }
   };
 }
 
@@ -474,15 +519,16 @@ function readStoredUsers(): StoredUser[] {
   try {
     const parsed = JSON.parse(fs.readFileSync(USERS_FILE, 'utf-8'));
     if (Array.isArray(parsed)) {
-      return parsed.filter(
-        u =>
-          u &&
-          typeof u.id === 'string' &&
-          typeof u.username === 'string' &&
-          typeof u.salt === 'string' &&
-          typeof u.passwordHash === 'string' &&
-          isValidRole(u.role)
-      );
+      return parsed
+        .filter(u => u && typeof u.id === 'string' && typeof u.username === 'string' && isValidRole(u.role))
+        .map(u => ({
+          ...u,
+          email: typeof u.email === 'string' ? u.email : '',
+          fullName: typeof u.fullName === 'string' ? u.fullName : u.username,
+          salt: typeof u.salt === 'string' ? u.salt : '',
+          passwordHash: typeof u.passwordHash === 'string' ? u.passwordHash : '',
+          isActive: typeof u.isActive === 'boolean' ? u.isActive : true
+        }));
     }
   } catch {
     // ignore corrupted file
@@ -527,15 +573,25 @@ function getAuthBootstrapState(): {
   needsSetup: boolean;
   source: 'env' | 'local_file' | 'unconfigured';
   totalUsers: number;
+  googleAuthReady: boolean;
 } {
   const envAdmin = getEnvSuperAdminUser();
   const users = readStoredUsers();
-  if (users.length > 0) {
+  const hasApprovedAdmin = users.some(
+    u =>
+      (u.role === 'admin' || u.role === 'super_admin') &&
+      u.isActive &&
+      getEffectiveUserStatus(u) === 'approved'
+  );
+  const googleAuthReady = Boolean(getFirebaseProjectId());
+
+  if (hasApprovedAdmin) {
     return {
       configured: true,
       needsSetup: false,
       source: 'local_file',
-      totalUsers: users.length
+      totalUsers: users.length,
+      googleAuthReady
     };
   }
   if (envAdmin) {
@@ -543,14 +599,16 @@ function getAuthBootstrapState(): {
       configured: true,
       needsSetup: false,
       source: 'env',
-      totalUsers: 1
+      totalUsers: Math.max(1, users.length),
+      googleAuthReady
     };
   }
   return {
     configured: false,
     needsSetup: true,
     source: 'unconfigured',
-    totalUsers: 0
+    totalUsers: users.length,
+    googleAuthReady
   };
 }
 
@@ -748,6 +806,20 @@ function handleAuthSetup(req: Request, res: Response) {
     });
   }
 
+  const existingUsers = readStoredUsers();
+  if (existingUsers.some(u => u.username.toLowerCase() === rawUsername.toLowerCase())) {
+    return res.status(409).json({
+      success: false,
+      error: 'Tên đăng nhập này đã được đăng ký trước đó. Vui lòng chọn username khác.'
+    });
+  }
+  if (existingUsers.some(u => u.email.toLowerCase() === rawEmail)) {
+    return res.status(409).json({
+      success: false,
+      error: 'Email này đã tồn tại trong danh sách đăng ký. Vui lòng dùng email khác.'
+    });
+  }
+
   const { salt, hashHex } = hashPasswordScrypt(rawPassword);
   const nowIso = new Date().toISOString();
   const initialUser: StoredUser = {
@@ -769,18 +841,9 @@ function handleAuthSetup(req: Request, res: Response) {
   };
 
   try {
-    fs.writeFileSync(USERS_FILE, JSON.stringify([initialUser], null, 2), {
-      encoding: 'utf-8',
-      flag: 'wx',
-      mode: 0o600
-    });
-  } catch (err: any) {
-    if (err?.code === 'EEXIST') {
-      return res.status(409).json({
-        success: false,
-        error: 'Hệ thống đã có tài khoản quản trị được thiết lập trước đó.'
-      });
-    }
+    writeStoredUsers([initialUser, ...existingUsers]);
+  } catch (err) {
+    console.error('[auth/setup] Failed to write users file:', err);
     return res.status(500).json({ success: false, error: 'Không thể lưu tài khoản quản trị đầu tiên.' });
   }
 
@@ -1051,35 +1114,41 @@ async function handleGoogleAuth(req: Request, res: Response) {
   if (!idToken) {
     return res.status(400).json({
       success: false,
+      code: 'MISSING_ID_TOKEN',
       error: 'Thiếu mã xác thực Google (idToken).'
     });
   }
 
-  let verified: VerifiedGoogleUser | null = null;
+  let verifyResult: GoogleVerifyResult;
   try {
-    verified = await verifyGoogleFirebaseIdToken(idToken);
+    verifyResult = await verifyGoogleFirebaseIdToken(idToken);
   } catch (err) {
-    console.error('Google ID token verification error:', err);
+    console.error('[auth/google] Google ID token verification error:', err);
     return res.status(503).json({
       success: false,
-      error: 'Không thể kết nối dịch vụ xác thực Google. Vui lòng thử lại sau.'
+      code: 'GOOGLE_CERTS_UNREACHABLE',
+      error: 'Máy chủ không thể kết nối tới googleapis.com để xác thực chứng chỉ Google. Vui lòng kiểm tra mạng/tường lửa máy chủ.'
     });
   }
 
-  if (!verified) {
-    return res.status(401).json({
+  if (!verifyResult.user) {
+    return res.status(verifyResult.httpStatus || 401).json({
       success: false,
-      error: 'Phiên xác thực Google không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.'
+      code: verifyResult.code || 'INVALID_TOKEN',
+      error:
+        verifyResult.error ||
+        'Phiên xác thực Google không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.'
     });
   }
 
+  const verified = verifyResult.user;
   const users = readStoredUsers();
   const nowIso = new Date().toISOString();
 
   // Match by googleUid first, then verified email
-  let idx = users.findIndex(u => u.googleUid && u.googleUid === verified!.uid);
+  let idx = users.findIndex(u => u.googleUid && u.googleUid === verified.uid);
   if (idx === -1) {
-    idx = users.findIndex(u => u.email.toLowerCase() === verified!.email);
+    idx = users.findIndex(u => u.email.toLowerCase() === verified.email);
   }
 
   // First-time Google sign-in -> auto-register with pending approval
@@ -1102,9 +1171,19 @@ async function handleGoogleAuth(req: Request, res: Response) {
       updatedAt: nowIso
     };
     users.unshift(created);
-    writeStoredUsers(users);
+    try {
+      writeStoredUsers(users);
+    } catch (err) {
+      console.error('[auth/google] Failed to persist new Google user:', err);
+      return res.status(500).json({
+        success: false,
+        code: 'STORAGE_WRITE_FAILED',
+        error: 'Máy chủ không thể lưu dữ liệu tài khoản vào thư mục data/. Vui lòng kiểm tra quyền ghi trên server.'
+      });
+    }
 
-    return res.status(403).json({
+    // Use HTTP 202 Accepted for pending registrations so reverse proxies/CDNs do not intercept 403 bodies
+    return res.status(202).json({
       success: false,
       code: 'ACCOUNT_PENDING_APPROVAL',
       status: 'pending',
@@ -1135,9 +1214,13 @@ async function handleGoogleAuth(req: Request, res: Response) {
       authProvider: nextProvider,
       updatedAt: nowIso
     };
-    writeStoredUsers(users);
+    try {
+      writeStoredUsers(users);
+    } catch (err) {
+      console.error('[auth/google] Failed to update pending Google user:', err);
+    }
 
-    return res.status(403).json({
+    return res.status(202).json({
       success: false,
       code: 'ACCOUNT_PENDING_APPROVAL',
       status: 'pending',
@@ -1197,7 +1280,11 @@ async function handleGoogleAuth(req: Request, res: Response) {
     lastLoginAt: nowIso,
     updatedAt: nowIso
   };
-  writeStoredUsers(users);
+  try {
+    writeStoredUsers(users);
+  } catch (err) {
+    console.error('[auth/google] Failed to update login timestamp for Google user:', err);
+  }
 
   const publicUser = sanitizePublicUser(users[idx], 'local_file');
   const token = signAuthToken(publicUser);
@@ -1894,6 +1981,10 @@ app.post('/api/manual-sync', requireAuth, requireMinRole('manager'), async (req:
   }
 });
 
+app.all('/api/*', (_req: Request, res: Response) => {
+  res.status(404).json({ success: false, error: 'API endpoint không tồn tại.' });
+});
+
 // Start Vite middleware in dev or static files in prod
 async function startServer() {
   if (!isProd) {
@@ -1903,9 +1994,17 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.resolve(process.cwd(), 'dist')));
-    app.get('*', (req: Request, res: Response) => {
-      res.sendFile(path.resolve(process.cwd(), 'dist', 'index.html'));
+    const distDir = path.resolve(process.cwd(), 'dist');
+    const distIndex = path.resolve(distDir, 'index.html');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+    }
+    app.get('*', (_req: Request, res: Response) => {
+      if (fs.existsSync(distIndex)) {
+        res.sendFile(distIndex);
+      } else {
+        res.status(503).send('Ứng dụng chưa được build (thiếu thư mục dist). Vui lòng chạy npm run build trước khi khởi động.');
+      }
     });
   }
 
